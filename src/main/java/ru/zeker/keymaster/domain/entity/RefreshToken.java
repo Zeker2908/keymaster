@@ -1,7 +1,10 @@
 package ru.zeker.keymaster.domain.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
@@ -12,6 +15,8 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.UuidGenerator;
+import ru.zeker.keymaster.domain.RevokedReason;
+import ru.zeker.keymaster.domain.jwt.RefreshTimeline;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -36,17 +41,11 @@ public class RefreshToken extends AbstractEntity {
     private Principal principal;
 
     @Size(min = 32, max = 32)
-    @Column(name = "token_hash", nullable = false, unique = true)
+    @Column(name = "token_hash", nullable = false, updatable = false, unique = true)
     private byte[] tokenHash;
 
-    @Column(name = "family_started_at", nullable = false)
-    private Instant familyStartedAt;
-
-    @Column(name = "issued_at", nullable = false)
-    private Instant issuedAt;
-
-    @Column(name = "expires_at", nullable = false)
-    private Instant expiresAt;
+    @Embedded
+    private RefreshTimeline timeline;
 
     @Column(name = "used_at")
     private Instant usedAt;
@@ -54,7 +53,8 @@ public class RefreshToken extends AbstractEntity {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "revoked_reason")
-    private String revokedReason;
+    private RevokedReason revokedReason;
 
 }

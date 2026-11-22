@@ -7,6 +7,7 @@ import ru.zeker.keymaster.domain.key.GeneratedKey;
 import ru.zeker.keymaster.exception.KeyDecryptionException;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
@@ -32,6 +33,8 @@ class KeyCipherTest {
 
     private static final String MASTER_KEY = base64Key((byte) 0x11);
     private static final String OTHER_MASTER_KEY = base64Key((byte) 0x22);
+
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     @Test
     void encryptAndDecryptRoundTrip() {
@@ -172,7 +175,7 @@ class KeyCipherTest {
     private static KeyCipher cipher(String masterKey) {
         KeysConfig config = mock(KeysConfig.class, RETURNS_DEEP_STUBS);
         when(config.masterKey()).thenReturn(masterKey);
-        return new KeyCipher(config);
+        return new KeyCipher(config, RANDOM);
     }
 
     private static byte[] plaintext() {

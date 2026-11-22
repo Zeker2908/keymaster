@@ -8,14 +8,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.config.LoginThrottleConfig;
 import ru.zeker.keymaster.config.PasswordConfig;
+import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
 import ru.zeker.keymaster.dto.request.LoginRequest;
-import ru.zeker.keymaster.dto.response.TokenResponse;
+import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.service.jwt.AccessTokenFactory;
+import ru.zeker.keymaster.service.jwt.RefreshTokenService;
 import ru.zeker.keymaster.service.key.ActiveKeyResolver;
 import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
@@ -41,11 +43,13 @@ import static org.mockito.Mockito.when;
 class AuthServiceTest {
 
     private static final String LOGIN = "admin";
+    private static final Actor TEST_ACTOR = new Actor(null, UUID.randomUUID().toString(), "104.28.201.138");
 
     private PasswordHasher hasher;
     private PrincipalService principals;
     private ActiveKeyResolver resolver;
     private AccessTokenFactory tokenFactory;
+    private RefreshTokenService refreshTokens;
     private LoginThrottleConfig.LoginLimit loginLimit;
     private SimpleMeterRegistry meterRegistry;
     private AuthService service;
@@ -82,16 +86,17 @@ class AuthServiceTest {
         principals = mock(PrincipalService.class);
         resolver = mock(ActiveKeyResolver.class);
         tokenFactory = mock(AccessTokenFactory.class);
+        refreshTokens = mock(RefreshTokenService.class);
         meterRegistry = new SimpleMeterRegistry();
 
         service = new AuthService(
                 resolver,
                 tokenFactory,
+                refreshTokens,
                 principals,
                 hasher,
                 new LoginMetrics(meterRegistry),
                 new LoginThrottle(config, Clock.systemUTC()),
-                requestContext,
                 Clock.systemUTC()
         );
     }
@@ -124,7 +129,7 @@ class AuthServiceTest {
 
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> service.login(new LoginRequest(LOGIN, "Password123!".toCharArray()))
+                () -> service.login(TEST_ACTOR, new LoginRequest(LOGIN, "Password123!".toCharArray()))
                         .await().indefinitely()
         );
 
@@ -145,8 +150,10 @@ class AuthServiceTest {
         when(resolver.activeKey()).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
         when(tokenFactory.issue(any(), eq(subject), any())).thenReturn(jwt);
         when(tokenFactory.ttl()).thenReturn(Duration.ofMinutes(15));
+        when(refreshTokens.issue(any(), any()))
+                .thenReturn(Uni.createFrom().item("refresh-token"));
 
-        TokenResponse response = service.login(new LoginRequest(LOGIN, password))
+        TokensResponse response = service.login(TEST_ACTOR, new LoginRequest(LOGIN, password))
                 .await().indefinitely();
 
         assertEquals("signed-token", response.accessToken());
@@ -164,7 +171,7 @@ class AuthServiceTest {
 
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> service.login(new LoginRequest(LOGIN, password)).await().indefinitely()
+                () -> service.login(TEST_ACTOR, new LoginRequest(LOGIN, password)).await().indefinitely()
         );
 
         assertEquals(ErrorCode.INVALID_CREDENTIALS, exception.getCode());
@@ -175,7 +182,7 @@ class AuthServiceTest {
     private void assertRejectedWithoutHasher(char[] password) {
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> service.login(new LoginRequest(LOGIN, password)).await().indefinitely()
+                () -> service.login(TEST_ACTOR, new LoginRequest(LOGIN, password)).await().indefinitely()
         );
 
         assertEquals(ErrorCode.INVALID_CREDENTIALS, exception.getCode());

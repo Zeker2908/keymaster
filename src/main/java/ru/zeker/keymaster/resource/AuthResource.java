@@ -11,6 +11,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import lombok.RequiredArgsConstructor;
+import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.LoginRequest;
 import ru.zeker.keymaster.service.AuthService;
 
@@ -21,12 +22,13 @@ import ru.zeker.keymaster.service.AuthService;
 @RequiredArgsConstructor
 public class AuthResource {
 
-    private final AuthService authService;
+    private final AuthService sessions;
+    private final RequestContext context;
 
     @POST
     @Path("/login")
     public Uni<Response> login(@Valid LoginRequest request) {
-        return authService.login(request)
+        return sessions.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(tokenResponse)
                         .header(HttpHeaders.CACHE_CONTROL, "no-cache")
                         .build());

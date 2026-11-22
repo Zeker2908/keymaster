@@ -2,7 +2,7 @@ package ru.zeker.keymaster.config;
 
 import io.smallrye.config.ConfigMapping;
 import jakarta.validation.constraints.NotBlank;
-import ru.zeker.keymaster.config.validation.ValidMasterKey;
+import ru.zeker.keymaster.annotation.ValidMasterKey;
 
 import java.time.Duration;
 

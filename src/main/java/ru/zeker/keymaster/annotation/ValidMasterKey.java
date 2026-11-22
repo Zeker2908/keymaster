@@ -1,7 +1,8 @@
-package ru.zeker.keymaster.config.validation;
+package ru.zeker.keymaster.annotation;
 
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
+import ru.zeker.keymaster.config.validation.MasterKeyValidator;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;

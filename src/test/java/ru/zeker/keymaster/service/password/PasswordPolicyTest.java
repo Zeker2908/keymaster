@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import ru.zeker.keymaster.domain.PasswordViolation;
+import ru.zeker.keymaster.util.PasswordPolicy;
 
 import java.util.List;
 
@@ -15,8 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class PasswordPolicyTest {
 
-    private final PasswordPolicy policy = new PasswordPolicy();
-
     @ParameterizedTest
     @CsvSource({
             "14, TOO_SHORT",
@@ -25,7 +24,7 @@ public class PasswordPolicyTest {
             "65, TOO_LONG"
     })
     void shouldValidatePasswordLength(int length, String expected) {
-        List<PasswordViolation> violations = policy.validate(null, validPassword(length));
+        List<PasswordViolation> violations = PasswordPolicy.validate(null, validPassword(length));
 
         if ("NONE".equals(expected)) {
             assertTrue(violations.isEmpty());
@@ -38,7 +37,7 @@ public class PasswordPolicyTest {
     void shouldRejectSpaces() {
         char[] password = "Aa1!abcdefghijk ".toCharArray();
 
-        assertTrue(policy.validate(null, password)
+        assertTrue(PasswordPolicy.validate(null, password)
                 .contains(PasswordViolation.INVALID_CHARACTER));
     }
 
@@ -46,38 +45,38 @@ public class PasswordPolicyTest {
     void shouldAcceptCyrillicLetters() {
         char[] password = "Яя1!абвгдежзийк".toCharArray();
 
-        assertTrue(policy.validate(null, password).isEmpty());
+        assertTrue(PasswordPolicy.validate(null, password).isEmpty());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"admin", "ADMIN", "Admin"})
     void shouldRejectPasswordEqualToLoginIgnoringCase(String password) {
-        assertTrue(policy.validate("admin", password.toCharArray())
+        assertTrue(PasswordPolicy.validate("admin", password.toCharArray())
                 .contains(PasswordViolation.EQUALS_LOGIN));
     }
 
     @Test
     void shouldAcceptPasswordDifferentFromLogin() {
-        assertFalse(policy.validate("admin", "Admin123!Abcde".toCharArray())
+        assertFalse(PasswordPolicy.validate("admin", "Admin123!Abcde".toCharArray())
                 .contains(PasswordViolation.EQUALS_LOGIN));
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     void shouldSkipLoginComparison(String login) {
-        assertFalse(policy.validate(login, "Password123!Abcde".toCharArray())
+        assertFalse(PasswordPolicy.validate(login, "Password123!Abcde".toCharArray())
                 .contains(PasswordViolation.EQUALS_LOGIN));
     }
 
     @Test
     void shouldRejectPasswordWithoutDigit() {
-        assertTrue(policy.validate(null, "Password!Abcdefg".toCharArray())
+        assertTrue(PasswordPolicy.validate(null, "Password!Abcdefg".toCharArray())
                 .contains(PasswordViolation.NO_DIGIT));
     }
 
     @Test
     void shouldRejectPasswordWithoutSpecialCharacter() {
-        assertTrue(policy.validate(null, "Password123Abcde".toCharArray())
+        assertTrue(PasswordPolicy.validate(null, "Password123Abcde".toCharArray())
                 .contains(PasswordViolation.NO_SPECIAL));
     }
 

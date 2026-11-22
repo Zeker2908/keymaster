@@ -9,6 +9,7 @@ import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import ru.zeker.keymaster.domain.key.KeyLifecycle;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
@@ -18,6 +19,12 @@ import java.util.concurrent.TimeUnit;
 
 @ApplicationScoped
 public class ApplicationConfig {
+
+    @Produces
+    @Singleton
+    SecureRandom secureRandom() {
+        return new SecureRandom();
+    }
 
     @Produces
     @ApplicationScoped

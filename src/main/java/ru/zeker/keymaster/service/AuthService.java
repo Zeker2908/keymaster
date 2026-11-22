@@ -8,14 +8,15 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import ru.zeker.keymaster.domain.context.RequestContext;
+import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.LoginRequest;
-import ru.zeker.keymaster.dto.response.TokenResponse;
+import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.TooManyRequestsException;
 import ru.zeker.keymaster.service.jwt.AccessTokenFactory;
+import ru.zeker.keymaster.service.jwt.RefreshTokenService;
 import ru.zeker.keymaster.service.key.ActiveKeyResolver;
 import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
@@ -24,6 +25,7 @@ import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 
 @Slf4j
@@ -35,11 +37,11 @@ public class AuthService {
 
     private final ActiveKeyResolver resolver;
     private final AccessTokenFactory tokenFactory;
+    private final RefreshTokenService refreshTokens;
     private final PrincipalService principals;
     private final PasswordHasher hasher;
     private final LoginMetrics metrics;
     private final LoginThrottle throttle;
-    private final RequestContext requestContext;
     private final Clock clock;
 
     private volatile String dummyHash;
@@ -52,14 +54,14 @@ public class AuthService {
         );
     }
 
-    public Uni<TokenResponse> login(LoginRequest request) {
+    public Uni<TokensResponse> login(Actor actor, LoginRequest request) {
         LoginThrottle.Ticket ticket;
 
         try {
-            ticket = throttle.acquire(requestContext.getClientIp(), request.login());
+            ticket = throttle.acquire(actor.clientIp(), request.login());
         } catch (TooManyRequestsException e) {
             log.debug("Login rate limit exceeded: requestId={}, retryAfter={}s",
-                    requestContext.getRequestId(), retryAfterSeconds(e));
+                    actor.requestId(), retryAfterSeconds(e));
             return Uni.createFrom().failure(e);
         } catch (KeyMasterException e) {
             if (e.getCode() == ErrorCode.INVALID_CREDENTIALS) {
@@ -84,7 +86,7 @@ public class AuthService {
                 .onFailure(failure -> !isInvalidCredentials(failure)).invoke(ticket::refund);
     }
 
-    private Uni<TokenResponse> doLogin(LoginRequest request) {
+    private Uni<TokensResponse> doLogin(LoginRequest request) {
         return principals.getByLogin(request.login())
                 .chain(subject -> {
                     String hash = subject != null ? subject.secretHash() : dummyHash;
@@ -104,17 +106,16 @@ public class AuthService {
                 });
     }
 
-    private Uni<TokenResponse> issueTokens(Subject subject) {
+    private Uni<TokensResponse> issueTokens(Subject subject) {
         return resolver.activeKey()
-                .map(key -> {
-                    JWT accessToken = tokenFactory.issue(key, subject, clock.instant());
-
-                    log.info("Login succeeded: userId={}", subject.userId());
-
-                    // TODO(этап 6): выпускать refresh-токен вместе с его хэшем,
-                    //  ротацией и защитой от повторного использования.
-                    return TokenResponse.of(accessToken.serialize(), tokenFactory.ttl());
-                });
+                .chain(key -> {
+                    Instant now = clock.instant();
+                    JWT accessToken = tokenFactory.issue(key, subject, now);
+                    return refreshTokens.issue(subject.userId(), now)
+                            .map(refreshToken -> TokensResponse.of(
+                                    accessToken.serialize(), refreshToken, tokenFactory.ttl()));
+                })
+                .invoke(() -> log.info("Login succeeded: userId={}", subject.userId()));
     }
 
     private static boolean isInvalidCredentials(Throwable failure) {

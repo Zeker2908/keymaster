@@ -22,7 +22,7 @@ import ru.zeker.keymaster.repository.CredentialRepository;
 import ru.zeker.keymaster.repository.PrincipalRepository;
 import ru.zeker.keymaster.repository.PrincipalRoleRepository;
 import ru.zeker.keymaster.service.password.PasswordHasher;
-import ru.zeker.keymaster.service.password.PasswordPolicy;
+import ru.zeker.keymaster.util.PasswordPolicy;
 import ru.zeker.keymaster.util.AuditDetails;
 import ru.zeker.keymaster.util.Secrets;
 
@@ -42,7 +42,6 @@ public class PrincipalService {
     private final RoleService roles;
     private final AuditService audits;
     private final PrincipalMapper mapper;
-    private final PasswordPolicy policy;
     private final PasswordHasher hasher;
 
     public Uni<Subject> getByLogin(String login) {
@@ -68,7 +67,7 @@ public class PrincipalService {
     public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
         log.info("Creating user '{}'", request.login());
 
-        List<PasswordViolation> violations = policy.validate(request.login(), request.password());
+        List<PasswordViolation> violations = PasswordPolicy.validate(request.login(), request.password());
         if (!violations.isEmpty()) {
             log.warn("Password policy violated for user '{}', violations={}", request.login(), violations);
             Secrets.wipe(request.password());

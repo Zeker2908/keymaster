@@ -59,7 +59,7 @@ class LoginIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void returnsSignedAccessTokenWithoutRefreshToken() throws Exception {
+    void returnsSignedAccessAndRefreshTokens() throws Exception {
         String role = uniqueRoleName();
         createRole(role).then().statusCode(201);
 
@@ -74,12 +74,11 @@ class LoginIntegrationTest extends IntegrationTestBase {
                 .body("accessToken", not(emptyOrNullString()))
                 .body("tokenType", equalTo("Bearer"))
                 .body("expiresIn", equalTo((int) config.maxAccessTtl().toSeconds()))
-                .body("refreshToken", nullValue());
+                .body("refreshToken", not(emptyOrNullString()));
 
         assertEquals(
-                Set.of("accessToken", "tokenType", "expiresIn"),
-                response.jsonPath().getMap("$").keySet(),
-                "login must not expose a refresh token until stage 6"
+                Set.of("accessToken", "tokenType", "expiresIn", "refreshToken"),
+                response.jsonPath().getMap("$").keySet()
         );
 
         SignedJWT token = SignedJWT.parse(response.jsonPath().getString("accessToken"));

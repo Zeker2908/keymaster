@@ -23,7 +23,8 @@ public enum ErrorCode {
     JWK_UNAVAILABLE(503, "JWKS is temporarily unavailable"),
     KEY_NOT_FOUND(404, "Signing key not found"),
     SIGNING_UNAVAILABLE(503, "Signing key unavailable"),
-    TOO_MANY_REQUESTS(429, "Too many requests, try later");
+    TOO_MANY_REQUESTS(429, "Too many requests, try later"),
+    INTERNAL_SERVER_ERROR(500, "Internal server error");
 
     private final int status;
     private final String defaultMessage;

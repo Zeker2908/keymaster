@@ -27,9 +27,10 @@ public final class KeyCipher {
     private static final short MASTER_KEY_VERSION = 1;
 
     private final byte[] masterKey;
-    private final SecureRandom secureRandom = new SecureRandom();
+    private final SecureRandom secureRandom;
 
-    public KeyCipher(KeysConfig config) {
+    public KeyCipher(KeysConfig config, SecureRandom secureRandom) {
+        this.secureRandom = secureRandom;
 
         try {
             this.masterKey = Base64.getDecoder().decode(config.masterKey());

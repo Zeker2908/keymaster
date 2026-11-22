@@ -1,22 +1,20 @@
-package ru.zeker.keymaster.service.password;
+package ru.zeker.keymaster.util;
 
-import jakarta.enterprise.context.ApplicationScoped;
-import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import ru.zeker.keymaster.domain.PasswordViolation;
-import ru.zeker.keymaster.util.Secrets;
 
 import java.util.ArrayList;
 import java.util.List;
 
-@ApplicationScoped
-@RequiredArgsConstructor
 public final class PasswordPolicy {
 
     private static final int MIN_LENGTH = 15;
     private static final int MAX_LENGTH = 64;
 
-    public List<PasswordViolation> validate(String login, char[] password) {
+    private PasswordPolicy() {
+    }
+
+    public static List<PasswordViolation> validate(String login, char[] password) {
         char[] normalized = Secrets.normalize(password.clone());
         try {
             return validateNormalized(login, normalized);
@@ -25,7 +23,7 @@ public final class PasswordPolicy {
         }
     }
 
-    private List<PasswordViolation> validateNormalized(String login, char[] password) {
+    private static List<PasswordViolation> validateNormalized(String login, char[] password) {
         List<PasswordViolation> violations = new ArrayList<>();
 
         if (password.length < MIN_LENGTH) violations.add(PasswordViolation.TOO_SHORT);
@@ -57,7 +55,7 @@ public final class PasswordPolicy {
         return violations;
     }
 
-    private boolean passwordEqualsLogin(String login, char[] password) {
+    private static boolean passwordEqualsLogin(String login, char[] password) {
         if (login.length() != password.length) return false;
 
         for (int i = 0; i < password.length; i++) {
@@ -67,7 +65,7 @@ public final class PasswordPolicy {
         return true;
     }
 
-    private boolean isSpecial(char c) {
+    private static boolean isSpecial(char c) {
         return "!@#$%^&*()-_=+[]{};:,.?/\\".indexOf(c) >= 0;
     }
 }

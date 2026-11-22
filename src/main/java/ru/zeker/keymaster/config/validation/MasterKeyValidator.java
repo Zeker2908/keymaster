@@ -2,6 +2,7 @@ package ru.zeker.keymaster.config.validation;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
+import ru.zeker.keymaster.annotation.ValidMasterKey;
 
 import java.util.Base64;
 

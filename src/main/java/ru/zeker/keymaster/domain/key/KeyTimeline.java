@@ -10,11 +10,20 @@ import java.util.Objects;
 @Embeddable
 @RegisterForReflection
 public record KeyTimeline(
-        @Column(name = "publish_at", nullable = false) Instant publishAt,
-        @Column(name = "activate_at", nullable = false) Instant activateAt,
-        @Column(name = "retire_at") Instant retireAt,
-        @Column(name = "remove_at") Instant removeAt,
-        @Column(name = "revoked_at") Instant revokedAt
+        @Column(name = "publish_at", nullable = false)
+        Instant publishAt,
+
+        @Column(name = "activate_at", nullable = false)
+        Instant activateAt,
+
+        @Column(name = "retire_at")
+        Instant retireAt,
+
+        @Column(name = "remove_at")
+        Instant removeAt,
+
+        @Column(name = "revoked_at")
+        Instant revokedAt
 ) {
 
     public KeyTimeline {
