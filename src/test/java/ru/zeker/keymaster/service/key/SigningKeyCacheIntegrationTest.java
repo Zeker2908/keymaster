@@ -1,3 +1,4 @@
+
 package ru.zeker.keymaster.service.key;
 
 import io.quarkus.hibernate.reactive.panache.Panache;
@@ -18,10 +19,12 @@ import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.domain.key.KeyTimeline;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
+import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyDecryptionException;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.repository.SigningKeyRepository;
+import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  *
  * <p>Кэш хранит расшифрованные ключи по {@code kid}:</p>
  * <ul>
- *   <li>повторный запрос того же {@code kid} не расшифровывает ключ заново;</li>
+ *   <li>повторный запрос того же {@code kid} не загружает ключ из БД;</li>
  *   <li>{@code invalidate} удаляет только запрошенный ключ;</li>
  *   <li>{@code invalidateAll} очищает весь кэш;</li>
  *   <li>ошибка расшифровки не попадает в кэш;</li>
@@ -84,29 +87,29 @@ class SigningKeyCacheIntegrationTest extends IntegrationTestBase {
     @Test
     void cachesDecryptedKeyByKid() throws Throwable {
         String kid = createKey(Algorithm.RS256, "2000-01-01");
-        SigningKey key = load(kid);
+        SigningKeyMetadata metadata = metadata(load(kid));
 
-        SigningKeyData loaded = run(() -> cache.get(key));
+        SigningKeyData loaded = run(() -> cache.get(metadata));
         byte[] privateKey = loaded.privateKey().getEncoded();
 
         assertEquals(kid, loaded.kid());
         assertEquals(Algorithm.RS256, loaded.algorithm());
         assertNotNull(loaded.privateKey());
 
-        // Запись удалена из БД, а повторно переданная сущность содержит
-        // заведомо нерасшифровываемые данные. Кэш должен вернуть первый результат.
+        // После загрузки удаляем запись из БД.
+        // Повторный запрос должен вернуть значение из кэша.
         SigningKeyTestStore.delete(pool, kid);
 
-        SigningKeyData cached = run(() -> cache.get(corruptedCopy(key)));
+        SigningKeyData cached = run(() -> cache.get(metadata));
 
         assertEquals(kid, cached.kid());
         assertEquals(Algorithm.RS256, cached.algorithm());
         assertArrayEquals(privateKey, cached.privateKey().getEncoded(),
-                "повторный запрос должен вернуть закэшированный ключ, а не расшифровывать новый");
+                "повторный запрос должен вернуть закэшированный ключ");
 
         run(() -> cache.invalidate(kid));
 
-        assertDecryptionFails(() -> cache.get(corruptedCopy(key)));
+        assertLookupFails(metadata);
     }
 
     @Test
@@ -114,19 +117,20 @@ class SigningKeyCacheIntegrationTest extends IntegrationTestBase {
         String rsaKid = createKey(Algorithm.RS256, "2000-02-01");
         String ecKid = createKey(Algorithm.ES256, "2000-02-02");
 
-        SigningKey rsaKey = load(rsaKid);
-        SigningKey ecKey = load(ecKid);
+        SigningKeyMetadata rsa = metadata(load(rsaKid));
+        SigningKeyMetadata ec = metadata(load(ecKid));
 
-        run(() -> cache.get(rsaKey));
-        run(() -> cache.get(ecKey));
+        run(() -> cache.get(rsa));
+        run(() -> cache.get(ec));
 
         SigningKeyTestStore.delete(pool, rsaKid);
         SigningKeyTestStore.delete(pool, ecKid);
 
         run(() -> cache.invalidate(rsaKid));
 
-        assertDecryptionFails(() -> cache.get(corruptedCopy(rsaKey)));
-        assertEquals(Algorithm.ES256, run(() -> cache.get(corruptedCopy(ecKey))).algorithm(),
+        assertLookupFails(rsa);
+
+        assertEquals(Algorithm.ES256, run(() -> cache.get(ec)).algorithm(),
                 "инвалидация одного kid не должна затрагивать остальные ключи");
     }
 
@@ -135,57 +139,67 @@ class SigningKeyCacheIntegrationTest extends IntegrationTestBase {
         String firstKid = createKey(Algorithm.RS256, "2000-03-01");
         String secondKid = createKey(Algorithm.ES384, "2000-03-02");
 
-        SigningKey firstKey = load(firstKid);
-        SigningKey secondKey = load(secondKid);
+        SigningKeyMetadata first = metadata(load(firstKid));
+        SigningKeyMetadata second = metadata(load(secondKid));
 
-        run(() -> cache.get(firstKey));
-        run(() -> cache.get(secondKey));
+        run(() -> cache.get(first));
+        run(() -> cache.get(second));
 
         SigningKeyTestStore.delete(pool, firstKid);
         SigningKeyTestStore.delete(pool, secondKid);
 
-        assertEquals(Algorithm.RS256, run(() -> cache.get(corruptedCopy(firstKey))).algorithm());
-        assertEquals(Algorithm.ES384, run(() -> cache.get(corruptedCopy(secondKey))).algorithm());
+        assertEquals(Algorithm.RS256, run(() -> cache.get(first)).algorithm());
+        assertEquals(Algorithm.ES384, run(() -> cache.get(second)).algorithm());
 
         run(() -> cache.invalidateAll());
 
-        assertDecryptionFails(() -> cache.get(corruptedCopy(firstKey)));
-        assertDecryptionFails(() -> cache.get(corruptedCopy(secondKey)));
+        assertLookupFails(first);
+        assertLookupFails(second);
     }
 
     @Test
     void doesNotCacheFailedLookups() throws Throwable {
         String kid = createKey(Algorithm.RS256, "2000-04-01");
-        SigningKey key = load(kid);
 
-        assertDecryptionFails(() -> cache.get(corruptedCopy(key)));
+        SigningKeyMetadata metadata = metadata(load(kid));
+        StoredKey stored = SigningKeyTestStore.load(pool, kid);
 
-        SigningKeyData loaded = run(() -> cache.get(key));
+        updateEncryptedKey(kid, new byte[]{0x00, 0x01, 0x02}, new byte[12]);
+
+        assertDecryptionFails(() -> cache.get(metadata));
+
+        updateEncryptedKey(kid, stored.privateKeyEnc(), stored.nonce());
+
+        SigningKeyData loaded = run(() -> cache.get(metadata));
 
         assertEquals(kid, loaded.kid());
         assertEquals(Algorithm.RS256, loaded.algorithm(),
-                "после неудачной расшифровки кэш должен попытаться загрузить ключ снова");
+                "после неудачной расшифровки кэш должен повторно загрузить ключ");
     }
 
     @Test
     void cachedValueMatchesEncryptedDatabaseRecord() throws Throwable {
         String kid = createKey(Algorithm.ES384, "2000-05-01");
         StoredKey stored = SigningKeyTestStore.load(pool, kid);
-        SigningKey key = load(kid);
+        SigningKeyMetadata metadata = metadata(load(kid));
 
-        SigningKeyData cached = run(() -> cache.get(key));
+        SigningKeyData cached = run(() -> cache.get(metadata));
 
         byte[] decrypted = cipher.decrypt(new EncryptedKey(
                 stored.privateKeyEnc(),
                 stored.nonce(),
                 stored.masterKeyVersion()), kid);
 
-        assertEquals(Algorithm.ES384.name(), stored.alg());
-        assertEquals(Algorithm.ES384, cached.algorithm());
-        assertArrayEquals(decrypted, cached.privateKey().getEncoded(),
-                "кэш должен хранить расшифрованное значение из БД");
-        assertEquals(1, (int) stored.masterKeyVersion());
-        assertEquals(12, stored.nonce().length);
+        try {
+            assertEquals(Algorithm.ES384.name(), stored.alg());
+            assertEquals(Algorithm.ES384, cached.algorithm());
+            assertArrayEquals(decrypted, cached.privateKey().getEncoded(),
+                    "кэш должен хранить расшифрованное значение из БД");
+            assertEquals(1, (int) stored.masterKeyVersion());
+            assertEquals(12, stored.nonce().length);
+        } finally {
+            Secrets.wipe(decrypted);
+        }
     }
 
     // --- helpers ---
@@ -224,25 +238,36 @@ class SigningKeyCacheIntegrationTest extends IntegrationTestBase {
         return key;
     }
 
-    /**
-     * Копия сущности с тем же {@code kid}, но с данными, которые невозможно расшифровать.
-     */
-    private static SigningKey corruptedCopy(SigningKey key) {
-        return SigningKey.builder()
-                .kid(key.getKid())
-                .alg(key.getAlg())
-                .publicKey(key.getPublicKey())
-                .privateKeyEnc(new byte[]{0x00, 0x01, 0x02, 0x03})
-                .nonce(new byte[12])
-                .masterKeyVersion((short) 1)
-                .timeline(key.getTimeline())
-                .build();
+    private static SigningKeyMetadata metadata(SigningKey key) {
+        return new SigningKeyMetadata(key.getKid(), key.getAlg());
+    }
+
+    private void updateEncryptedKey(String kid, byte[] encryptedKey, byte[] nonce) throws Throwable {
+        pool.preparedQuery("""
+                        UPDATE keymaster.signing_key
+                        SET private_key_enc = $1,
+                            nonce = $2
+                        WHERE kid = $3
+                        """)
+                .execute(Tuple.of(encryptedKey, nonce, kid))
+                .await().atMost(TIMEOUT);
+    }
+
+    private void assertLookupFails(SigningKeyMetadata metadata) {
+        Throwable failure = assertThrows(Throwable.class,
+                () -> run(() -> cache.get(metadata)));
+
+        KeyMasterException exception = findCause(failure, KeyMasterException.class);
+
+        assertNotNull(exception, () -> "ожидалась ошибка KeyMasterException, получено: " + failure);
+        assertEquals(ErrorCode.SIGNING_UNAVAILABLE, exception.getCode());
     }
 
     private void assertDecryptionFails(Supplier<Uni<SigningKeyData>> lookup) {
         Throwable failure = assertThrows(Throwable.class, () -> run(lookup));
 
-        KeyMasterException domain = findCause(failure, KeyDecryptionException.class);
+        KeyDecryptionException domain = findCause(failure, KeyDecryptionException.class);
+
         assertNotNull(domain, () -> "ожидалась ошибка расшифровки, получено: " + failure);
         assertEquals(ErrorCode.KEY_DECRYPTION_FAILED, domain.getCode());
     }

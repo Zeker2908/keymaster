@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.domain.Algorithm;
 import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
+import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 import ru.zeker.keymaster.util.Secrets;
 
 @Slf4j
@@ -16,16 +17,23 @@ public class SigningKeyCache {
 
     private final Cache cache;
     private final KeyCipher cipher;
+    private final SigningKeyService signingKeys;
 
     public SigningKeyCache(@CacheName("keys") Cache cache,
-                           KeyCipher cipher) {
+                           KeyCipher cipher,
+                           SigningKeyService signingKeys) {
         this.cache = cache;
         this.cipher = cipher;
+        this.signingKeys = signingKeys;
     }
 
-    public Uni<SigningKeyData> get(SigningKey key) {
-        return cache.getAsync(key.getKid(), _ -> Uni.createFrom().item(key)
-                .map(this::decryptSigningKey));
+    public Uni<SigningKeyData> get(SigningKeyMetadata metadata) {
+        return cache.getAsync(metadata.kid(), _ ->
+                signingKeys.findByKid(metadata.kid())
+                        .map(this::decryptSigningKey)
+                        .invoke(key -> log.debug(
+                                "Signing key loaded into cache: kid={}", key.kid()))
+        );
     }
 
     public Uni<Void> invalidate(String kid) {
@@ -42,6 +50,7 @@ public class SigningKeyCache {
         Algorithm algorithm = key.getAlg();
         String kid = key.getKid();
         byte[] privateKeyBytes = cipher.decrypt(key.encryptedKey(), kid);
+
         try {
             return new SigningKeyData(
                     kid,

@@ -45,3 +45,5 @@ docker-compose.yml
 # TLS Certificates
 .certs/
 /login.js
+/docker-compose.jvm.yml
+/Dockerfile.jvm

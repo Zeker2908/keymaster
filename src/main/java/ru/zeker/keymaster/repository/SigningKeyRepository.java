@@ -5,6 +5,7 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.domain.key.KeyHeader;
+import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 
 import java.time.Instant;
 import java.util.List;
@@ -12,14 +13,15 @@ import java.util.List;
 @ApplicationScoped
 public class SigningKeyRepository implements PanacheRepositoryBase<SigningKey, String> {
 
-    public Uni<SigningKey> findActiveKey(Instant now) {
+    public Uni<SigningKeyMetadata> findActiveKey(Instant now) {
         return getSession()
                 .chain(session -> session.createQuery("""
-                                FROM SigningKey k
-                                WHERE k.timeline.activateAt <= :now
-                                  AND (k.timeline.retireAt IS NULL OR k.timeline.retireAt > :now)
-                                  AND (k.timeline.revokedAt IS NULL OR k.timeline.revokedAt > :now)
-                                """, SigningKey.class)
+                            SELECT new ru.zeker.keymaster.domain.key.SigningKeyMetadata(k.kid, k.alg)
+                            FROM SigningKey k
+                            WHERE k.timeline.activateAt <= :now
+                              AND (k.timeline.retireAt IS NULL OR k.timeline.retireAt > :now)
+                              AND (k.timeline.revokedAt IS NULL OR k.timeline.revokedAt > :now)
+                            """, SigningKeyMetadata.class)
                         .setParameter("now", now)
                         .getSingleResultOrNull());
     }

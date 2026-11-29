@@ -22,6 +22,7 @@ import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.domain.key.KeyHeader;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
+import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 import ru.zeker.keymaster.domain.key.codec.EcKeyCodec;
 import ru.zeker.keymaster.repository.SigningKeyRepository;
 import ru.zeker.keymaster.service.jwk.JwksBuilder;
@@ -41,7 +42,6 @@ import java.security.interfaces.RSAPublicKey;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -143,7 +143,9 @@ class BootstrapSigningKeyAlgorithmIntegrationTest extends IntegrationTestBase {
         SigningKey entity = run(() -> Panache.withSession(() -> repository.findByKid(kid)));
         assertNotNull(entity, "ключ должен существовать в БД");
 
-        SigningKeyData cached = run(() -> cache.get(entity));
+        SigningKeyData cached = run(() -> cache.get(
+                new SigningKeyMetadata(entity.getKid(), entity.getAlg())
+        ));
 
         assertEquals(kid, cached.kid());
         assertEquals(algorithm, cached.algorithm());

@@ -14,6 +14,7 @@ import ru.zeker.keymaster.domain.key.GeneratedKey;
 import ru.zeker.keymaster.domain.key.KeyHeader;
 import ru.zeker.keymaster.domain.key.KeyLifecycle;
 import ru.zeker.keymaster.domain.key.KeyTimeline;
+import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.mapper.SigningKeyMapper;
@@ -59,12 +60,20 @@ public class SigningKeyService {
         return createKey(actor, timeline, algorithm, false);
     }
 
-    public Uni<SigningKey> findActive() {
+    public Uni<SigningKeyMetadata> findActive() {
         Instant now = clock.instant();
 
         return Panache.withSession(() -> signingKeys.findActiveKey(now)
-                .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.SIGNING_UNAVAILABLE))
-                .invoke(key -> log.info("Found active signing key: kid={}", key.getKid()))
+                .onItem().ifNull().failWith(() ->
+                        new KeyMasterException(ErrorCode.SIGNING_UNAVAILABLE))
+                .invoke(key -> log.debug("Found active signing key: kid={}", key.kid()))
+        );
+    }
+
+    public Uni<SigningKey> findByKid(String kid) {
+        return Panache.withSession(() -> signingKeys.findByKid(kid)
+                .onItem().ifNull().failWith(() ->
+                        new KeyMasterException(ErrorCode.SIGNING_UNAVAILABLE))
         );
     }
 
