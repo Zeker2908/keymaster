@@ -24,7 +24,7 @@ public class JwksResource {
     public Uni<Response> jwks() {
         return jwksBuilder.getJwks()
                 .map(jwks -> Response.ok(jwks.toJSONObject())
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_CACHE)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 }

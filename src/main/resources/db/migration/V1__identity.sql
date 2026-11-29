@@ -18,7 +18,7 @@ CREATE TABLE credential (
 );
 
 CREATE TABLE role (
-    id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    id          uuid        PRIMARY KEY DEFAULT uuidv7(),
     name        text        NOT NULL,
     description text,
     created_at  timestamptz NOT NULL DEFAULT now(),

@@ -25,13 +25,7 @@ import java.util.UUID;
 @Setter
 @Entity
 @Table(name = "refresh_token")
-public class RefreshToken extends AbstractEntity {
-
-    @Id
-    @GeneratedValue
-    @UuidGenerator(style = UuidGenerator.Style.RANDOM)
-    @Column(nullable = false, updatable = false)
-    private UUID id;
+public class RefreshToken extends UuidV7Entity {
 
     @Column(name = "session_id", nullable = false, updatable = false)
     private UUID sessionId;

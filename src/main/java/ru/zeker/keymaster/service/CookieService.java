@@ -4,6 +4,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.ws.rs.core.Cookie;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.NewCookie;
+import org.apache.commons.lang3.StringUtils;
 import ru.zeker.keymaster.config.CookieConfig;
 
 import java.util.Optional;
@@ -31,12 +32,8 @@ public class CookieService {
     }
 
     public Optional<String> refreshToken(HttpHeaders headers) {
-        Cookie cookie = headers.getCookies().get(name);
-
-        if (cookie == null || cookie.getValue() == null || cookie.getValue().isBlank()) {
-            return Optional.empty();
-        }
-
-        return Optional.of(cookie.getValue());
+        return Optional.ofNullable(headers.getCookies().get(name))
+                .map(Cookie::getValue)
+                .filter(StringUtils::isNotBlank);
     }
 }

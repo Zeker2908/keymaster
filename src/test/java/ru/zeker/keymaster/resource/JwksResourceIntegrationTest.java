@@ -148,7 +148,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
 
         assertEquals(200, response.statusCode(), response.asString());
         assertTrue(response.contentType().startsWith("application/json"), response.contentType());
-        assertEquals(Consts.NO_CACHE, response.header("Cache-Control"));
+        assertEquals(Consts.NO_STORE, response.header("Cache-Control"));
 
         Map<String, TestKey> expectedKeys = Map.of(
                 activeKid, activeKey,

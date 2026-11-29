@@ -1,5 +1,5 @@
 CREATE TABLE refresh_token (
-    id                 uuid        PRIMARY KEY,
+    id                 uuid        PRIMARY KEY DEFAULT uuidv7(),
     session_id         uuid        NOT NULL,
     principal_id       uuid        NOT NULL REFERENCES principal (id) ON DELETE CASCADE,
     token_hash         bytea       NOT NULL,

@@ -197,7 +197,7 @@ class AuthServiceTest {
         when(tokenFactory.issue(any(), eq(subject), any())).thenReturn(jwt);
         when(tokenFactory.ttl()).thenReturn(Duration.ofMinutes(15));
 
-        TokensResponse response = service.refresh(new RefreshRequest("old-refresh-token"))
+        TokensResponse response = service.refresh("old-refresh-token")
                 .await().indefinitely();
 
         assertEquals("signed-token", response.accessToken());
@@ -213,7 +213,7 @@ class AuthServiceTest {
 
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> service.refresh(new RefreshRequest("invalid-refresh-token"))
+                () -> service.refresh("invalid-refresh-token")
                         .await().indefinitely()
         );
 
@@ -229,7 +229,7 @@ class AuthServiceTest {
 
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> service.refresh(new RefreshRequest("reused-refresh-token"))
+                () -> service.refresh("reused-refresh-token")
                         .await().indefinitely()
         );
 
@@ -248,7 +248,7 @@ class AuthServiceTest {
 
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> service.refresh(new RefreshRequest("old-refresh-token"))
+                () -> service.refresh("old-refresh-token")
                         .await().indefinitely()
         );
 

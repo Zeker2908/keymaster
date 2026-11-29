@@ -38,7 +38,7 @@ public class AuthResource {
     public Uni<Response> login(@Valid LoginRequest request) {
         return sessions.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(tokenResponse)
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_CACHE)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 
@@ -48,18 +48,26 @@ public class AuthResource {
     public Uni<Response> loginWeb(@Valid LoginRequest request) {
         return sessions.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(WebTokenResponse.of(tokenResponse))
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_CACHE)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.refreshToken(tokenResponse.refreshToken()))
                         .build());
+    }
+
+    @POST
+    @Path("/token")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    public Uni<Response> loginBySecret() {
+        //TODO:
+        return null;
     }
 
     @POST
     @Path("/refresh")
     @Consumes(MediaType.APPLICATION_JSON)
     public Uni<Response> refresh(@Valid RefreshRequest request) {
-        return sessions.refresh(request)
+        return sessions.refresh(request.refreshToken())
                 .map(tokenResponse -> Response.ok(tokenResponse)
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_CACHE)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 
@@ -67,12 +75,35 @@ public class AuthResource {
     @Path("/web/refresh")
     public Uni<Response> refreshWeb(@Context HttpHeaders headers) {
         return cookies.refreshToken(headers)
-                .map(refreshToken -> sessions.refresh(new RefreshRequest(refreshToken)))
+                .map(sessions::refresh)
                 .orElseGet(() -> Uni.createFrom().failure(
                         new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN)))
                 .map(tokenResponse -> Response.ok(WebTokenResponse.of(tokenResponse))
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_CACHE)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.refreshToken(tokenResponse.refreshToken()))
                         .build());
     }
+
+    @POST
+    @Path("/logout")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Uni<Response> logout(@Valid RefreshRequest request) {
+        return sessions.logout(request.refreshToken())
+                .replaceWith(Response.noContent()
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                        .build());
+    }
+
+    @POST
+    @Path("/web/logout")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Uni<Response> logout(@Context HttpHeaders headers) {
+        return cookies.refreshToken(headers)
+                .map(sessions::logout)
+                .orElseGet(() -> Uni.createFrom().voidItem())
+                .replaceWith(Response.noContent()
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                        .build());
+    }
+
 }

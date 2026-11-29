@@ -66,7 +66,16 @@ public class RefreshTokenRepository implements PanacheRepositoryBase<RefreshToke
                 .getSingleResultOrNull());
     }
 
-    public Uni<Integer> revokeSession(UUID sessionId, Instant now, RevokedReason reason) {
+    public Uni<Integer> revoke(byte[] tokenHash, RevokedReason reason, Instant now) {
+        return update("""
+                revokedAt = ?1,
+                revokedReason = ?2
+                where tokenHash = ?3
+                  and revokedAt is null
+                """, now, reason, tokenHash);
+    }
+
+    public Uni<Integer> revokeSession(UUID sessionId, RevokedReason reason, Instant now) {
         return update("""
                 revokedAt = ?1,
                 revokedReason = ?2
@@ -75,7 +84,7 @@ public class RefreshTokenRepository implements PanacheRepositoryBase<RefreshToke
                 """, now, reason, sessionId);
     }
 
-    public Uni<Integer> revokeSessions(UUID principalId, List<UUID> sessionIds, Instant now, RevokedReason reason) {
+    public Uni<Integer> revokeSessions(UUID principalId, List<UUID> sessionIds, RevokedReason reason, Instant now) {
         return update("""
                 revokedAt = ?1, revokedReason = ?2
                 where principal.id = ?3

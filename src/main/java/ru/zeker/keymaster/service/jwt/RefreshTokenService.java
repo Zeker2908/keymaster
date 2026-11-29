@@ -42,6 +42,13 @@ public class RefreshTokenService {
                                RefreshTokenMapper mapper) {
         this.ttl = config.ttl();
         this.absoluteTtl = config.absoluteTtl();
+
+        if (absoluteTtl.compareTo(ttl) < 0) {
+            throw new IllegalArgumentException(
+                    "Refresh absolute TTL must be greater than or equal to TTL"
+            );
+        }
+
         this.maxSessions = config.maxSessions();
         this.random = random;
         this.refreshTokens = refreshTokens;
@@ -74,6 +81,20 @@ public class RefreshTokenService {
                 .onFailure().invoke(e -> log.error("Refresh token rotation failed", e)));
     }
 
+    public Uni<Void> revoke(String token, RevokedReason reason, Instant now) {
+        byte[] hash = Secrets.sha256(token.getBytes(StandardCharsets.UTF_8));
+
+        return Panache.withTransaction(() -> refreshTokens.revoke(hash, reason, now)
+                .invoke(updated -> {
+                    if (updated == 0) {
+                        log.debug("Refresh token already revoked or not found");
+                    } else {
+                        log.info("Refresh token revoked, reason={}, updated={}", reason, updated);
+                    }
+                })
+                .replaceWithVoid());
+    }
+
     private Uni<Void> enforceSessionLimit(UUID userId, Instant now) {
         return refreshTokens.countLiveSessions(userId, now)
                 .chain(count -> {
@@ -90,7 +111,7 @@ public class RefreshTokenService {
 
                     return refreshTokens.findOldestLiveSessionIds(userId, now, Math.toIntExact(revokeCount))
                             .chain(sessionIds -> refreshTokens.revokeSessions(
-                                    userId, sessionIds, now, RevokedReason.SESSION_LIMIT))
+                                    userId, sessionIds, RevokedReason.SESSION_LIMIT, now))
                             .invoke(updated -> log.info(
                                     "Revoked {} refresh tokens for session limit, userId={}", updated, userId))
                             .replaceWithVoid();
@@ -132,7 +153,7 @@ public class RefreshTokenService {
             log.warn("Refresh token reuse detected, revoking session. sessionId={}, principalId={}, usedAt={}",
                     sessionId, principalId, existing.getUsedAt());
 
-            return refreshTokens.revokeSession(sessionId, now, RevokedReason.REUSE)
+            return refreshTokens.revokeSession(sessionId, RevokedReason.REUSE, now)
                     .invoke(updated -> log.info("Revoked {} tokens of session due to reuse, sessionId={}",
                             updated, sessionId))
                     .replaceWith(new Rotation.Reused(sessionId, principalId));
@@ -159,10 +180,6 @@ public class RefreshTokenService {
                         userId, sessionExpiresAt));
     }
 
-    /**
-     * Генерирует случайный токен, строит сущность по его хэшу, сохраняет её
-     * и возвращает токен в открытом виде. Сырые байты затираются в любом случае.
-     */
     private Uni<String> persistNewToken(Function<byte[], RefreshToken> entityFactory) {
         byte[] rawToken = generateTokenBytes();
 

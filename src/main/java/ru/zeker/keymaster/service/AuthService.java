@@ -8,6 +8,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.LoginRequest;
@@ -88,10 +89,10 @@ public class AuthService {
                 .onFailure(failure -> !isInvalidCredentials(failure)).invoke(ticket::refund);
     }
 
-    public Uni<TokensResponse> refresh(RefreshRequest request) {
+    public Uni<TokensResponse> refresh(String refreshToken) {
         Instant now = clock.instant();
 
-        return refreshTokens.rotate(request.refreshToken(), now)
+        return refreshTokens.rotate(refreshToken, now)
                 .chain(rotation -> switch (rotation) {
                     case Rotation.Rotated rotated -> issueRefreshedTokens(rotated, now);
                     case Rotation.Reused reused -> {
@@ -101,6 +102,10 @@ public class AuthService {
                     }
                     case Rotation.Invalid ignored -> invalidRefresh();
                 });
+    }
+
+    public Uni<Void> logout(String refreshToken) {
+        return refreshTokens.revoke(refreshToken, RevokedReason.LOGOUT, clock.instant());
     }
 
     private Uni<TokensResponse> doLogin(LoginRequest request) {

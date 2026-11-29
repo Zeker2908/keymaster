@@ -8,6 +8,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.PrincipalStatus;
@@ -19,7 +20,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "principal",
         uniqueConstraints = @UniqueConstraint(name = Principal.LOGIN_UQ, columnNames = "login"))
-public class Principal extends BaseEntity {
+public class Principal extends UuidV4Entity {
 
     public static final String LOGIN_UQ = "principal_login_uq";
 
@@ -33,6 +34,10 @@ public class Principal extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PrincipalStatus status;
+
+    @CreationTimestamp
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
 
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
