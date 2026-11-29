@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.IntegrationTestBase;
 import ru.zeker.keymaster.domain.Algorithm;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.key.KeyTimeline;
 import ru.zeker.keymaster.domain.key.codec.RsaKeyCodec;
 
@@ -147,7 +148,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
 
         assertEquals(200, response.statusCode(), response.asString());
         assertTrue(response.contentType().startsWith("application/json"), response.contentType());
-        assertEquals("no-cache", response.header("Cache-Control"));
+        assertEquals(Consts.NO_CACHE, response.header("Cache-Control"));
 
         Map<String, TestKey> expectedKeys = Map.of(
                 activeKid, activeKey,

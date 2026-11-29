@@ -9,6 +9,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import lombok.RequiredArgsConstructor;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.service.jwk.JwksBuilder;
 
 @Path("/v1/jwks")
@@ -23,7 +24,7 @@ public class JwksResource {
     public Uni<Response> jwks() {
         return jwksBuilder.getJwks()
                 .map(jwks -> Response.ok(jwks.toJSONObject())
-                        .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_CACHE)
                         .build());
     }
 }

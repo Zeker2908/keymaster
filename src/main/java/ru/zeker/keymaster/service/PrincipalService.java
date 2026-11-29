@@ -64,6 +64,10 @@ public class PrincipalService {
                 }));
     }
 
+    public Uni<Subject> getSubjectById(UUID id) {
+        return Panache.withSession(() -> principals.findSubjectById(id));
+    }
+
     public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
         log.info("Creating user '{}'", request.login());
 

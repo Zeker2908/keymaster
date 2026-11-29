@@ -44,3 +44,4 @@ docker-compose.yml
 /.quarkus/cli/plugins/
 # TLS Certificates
 .certs/
+/login.js

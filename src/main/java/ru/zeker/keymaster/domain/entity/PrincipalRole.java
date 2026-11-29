@@ -22,7 +22,6 @@ public class PrincipalRole extends AbstractEntity {
     public static final String PRIMARY_KEY = "principal_role_pkey";
 
     @EmbeddedId
-    @Column(nullable = false, updatable = false)
     private PrincipalRoleId id;
 
     @MapsId("principalId")

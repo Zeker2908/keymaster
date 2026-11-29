@@ -90,7 +90,7 @@ public class LoginThrottle {
 
         String loginKey = LoginNormalizer.normalize(rawLogin);
         if (loginKey != null) {
-            loginKey = Secrets.hash(loginKey);
+            loginKey = Secrets.sha256Hex(loginKey);
         }
 
         lock.lock();

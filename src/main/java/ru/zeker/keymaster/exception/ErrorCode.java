@@ -13,6 +13,7 @@ public enum ErrorCode {
     SERVICE_OVERLOADED(503, "Service capacity exceeded"),
     UNAUTHORIZED(401, "Authentication required"),
     INVALID_CREDENTIALS(401, "Invalid login or password"),
+    INVALID_REFRESH_TOKEN(401, "Invalid refresh token"),
     FORBIDDEN(403, "Admin role required"),
     USER_NOT_FOUND(404, "User not found"),
     ROLE_NOT_FOUND(404, "Role not found"),

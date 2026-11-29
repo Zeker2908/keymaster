@@ -33,8 +33,8 @@ public class RefreshToken extends AbstractEntity {
     @Column(nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "family_id", nullable = false, updatable = false)
-    private UUID familyId;
+    @Column(name = "session_id", nullable = false, updatable = false)
+    private UUID sessionId;
 
     @ManyToOne(optional = false, fetch = FetchType.LAZY)
     @JoinColumn(name = "principal_id", nullable = false)

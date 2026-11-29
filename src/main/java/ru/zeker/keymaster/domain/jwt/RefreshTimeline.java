@@ -17,12 +17,12 @@ public record RefreshTimeline(
         @Column(name = "expires_at", nullable = false, updatable = false)
         Instant expiresAt,
 
-        @Column(name = "family_expires_at", nullable = false, updatable = false)
-        Instant familyExpiresAt
+        @Column(name = "session_expires_at", nullable = false, updatable = false)
+        Instant sessionExpiresAt
 ) {
 
     public RefreshTimeline {
-        Objects.requireNonNull(familyExpiresAt, "familyExpiresAt must not be null");
+        Objects.requireNonNull(sessionExpiresAt, "sessionExpiresAt must not be null");
         Objects.requireNonNull(issuedAt, "issuedAt must not be null");
         Objects.requireNonNull(expiresAt, "expiresAt must not be null");
 
@@ -30,8 +30,8 @@ public record RefreshTimeline(
             throw new IllegalArgumentException("issuedAt must not be after expiresAt");
         }
 
-        if (expiresAt.isAfter(familyExpiresAt)) {
-            throw new IllegalArgumentException("expiresAt must not be after familyExpiresAt");
+        if (expiresAt.isAfter(sessionExpiresAt)) {
+            throw new IllegalArgumentException("expiresAt must not be after sessionExpiresAt");
         }
     }
 }

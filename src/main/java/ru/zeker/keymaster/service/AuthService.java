@@ -11,12 +11,14 @@ import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.LoginRequest;
+import ru.zeker.keymaster.dto.request.RefreshRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.TooManyRequestsException;
 import ru.zeker.keymaster.service.jwt.AccessTokenFactory;
 import ru.zeker.keymaster.service.jwt.RefreshTokenService;
+import ru.zeker.keymaster.service.jwt.Rotation;
 import ru.zeker.keymaster.service.key.ActiveKeyResolver;
 import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
@@ -86,6 +88,21 @@ public class AuthService {
                 .onFailure(failure -> !isInvalidCredentials(failure)).invoke(ticket::refund);
     }
 
+    public Uni<TokensResponse> refresh(RefreshRequest request) {
+        Instant now = clock.instant();
+
+        return refreshTokens.rotate(request.refreshToken(), now)
+                .chain(rotation -> switch (rotation) {
+                    case Rotation.Rotated rotated -> issueRefreshedTokens(rotated, now);
+                    case Rotation.Reused reused -> {
+                        log.warn("Refresh token reuse rejected: principalId={}, sessionId={}",
+                                reused.principalId(), reused.sessionId());
+                        yield invalidRefresh();
+                    }
+                    case Rotation.Invalid ignored -> invalidRefresh();
+                });
+    }
+
     private Uni<TokensResponse> doLogin(LoginRequest request) {
         return principals.getByLogin(request.login())
                 .chain(subject -> {
@@ -116,6 +133,32 @@ public class AuthService {
                                     accessToken.serialize(), refreshToken, tokenFactory.ttl()));
                 })
                 .invoke(() -> log.info("Login succeeded: userId={}", subject.userId()));
+    }
+
+    private Uni<TokensResponse> issueRefreshedTokens(Rotation.Rotated rotated, Instant now) {
+        return principals.getSubjectById(rotated.principalId())
+                .chain(subject -> {
+                    if (subject == null) {
+                        log.warn("Refresh token belongs to an unavailable principal: principalId={}, sessionId={}",
+                                rotated.principalId(), rotated.sessionId());
+                        return invalidRefresh();
+                    }
+
+                    return issueAccessToken(subject, rotated.newToken(), now);
+                })
+                .invoke(() -> log.info("Refresh succeeded: principalId={}, sessionId={}",
+                        rotated.principalId(), rotated.sessionId()));
+    }
+
+    private Uni<TokensResponse> issueAccessToken(Subject subject, String refreshToken, Instant now) {
+        return resolver.activeKey()
+                .map(key -> tokenFactory.issue(key, subject, now))
+                .map(accessToken -> TokensResponse.of(
+                        accessToken.serialize(), refreshToken, tokenFactory.ttl()));
+    }
+
+    private static Uni<TokensResponse> invalidRefresh() {
+        return Uni.createFrom().failure(new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN));
     }
 
     private static boolean isInvalidCredentials(Throwable failure) {

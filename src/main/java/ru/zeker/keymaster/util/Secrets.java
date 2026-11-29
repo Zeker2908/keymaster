@@ -51,7 +51,11 @@ public final class Secrets {
         }
     }
 
-    public static String hash(String raw) {
+    public static byte[] sha256(String data) {
+        return sha256(data.trim().getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static String sha256Hex(String raw) {
         byte[] digest = sha256(raw.trim().getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(digest);
     }

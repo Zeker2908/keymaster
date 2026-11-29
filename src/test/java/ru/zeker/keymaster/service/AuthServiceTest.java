@@ -13,11 +13,13 @@ import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
 import ru.zeker.keymaster.dto.request.LoginRequest;
+import ru.zeker.keymaster.dto.request.RefreshRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.service.jwt.AccessTokenFactory;
 import ru.zeker.keymaster.service.jwt.RefreshTokenService;
+import ru.zeker.keymaster.service.jwt.Rotation;
 import ru.zeker.keymaster.service.key.ActiveKeyResolver;
 import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
@@ -177,6 +179,81 @@ class AuthServiceTest {
         assertEquals(ErrorCode.INVALID_CREDENTIALS, exception.getCode());
         assertEquals(1.0, loginCount("failure"));
         assertEquals(0.0, loginCount("success"));
+    }
+
+    @Test
+    void refreshIssuesNewAccessTokenForRotatedToken() {
+        UUID principalId = UUID.randomUUID();
+        Subject subject = new Subject(principalId, "$argon2id$hash", List.of("user"));
+
+        when(refreshTokens.rotate(eq("old-refresh-token"), any()))
+                .thenReturn(Uni.createFrom().item(
+                        new Rotation.Rotated("new-refresh-token", principalId, UUID.randomUUID())));
+        when(principals.getSubjectById(principalId)).thenReturn(Uni.createFrom().item(subject));
+
+        JWT jwt = mock(JWT.class);
+        when(jwt.serialize()).thenReturn("signed-token");
+        when(resolver.activeKey()).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
+        when(tokenFactory.issue(any(), eq(subject), any())).thenReturn(jwt);
+        when(tokenFactory.ttl()).thenReturn(Duration.ofMinutes(15));
+
+        TokensResponse response = service.refresh(new RefreshRequest("old-refresh-token"))
+                .await().indefinitely();
+
+        assertEquals("signed-token", response.accessToken());
+        assertEquals("new-refresh-token", response.refreshToken());
+        assertEquals("Bearer", response.tokenType());
+        assertEquals(Duration.ofMinutes(15).toSeconds(), response.expiresIn());
+    }
+
+    @Test
+    void refreshRejectsInvalidToken() {
+        when(refreshTokens.rotate(eq("invalid-refresh-token"), any()))
+                .thenReturn(Uni.createFrom().item(new Rotation.Invalid()));
+
+        KeyMasterException exception = assertThrows(
+                KeyMasterException.class,
+                () -> service.refresh(new RefreshRequest("invalid-refresh-token"))
+                        .await().indefinitely()
+        );
+
+        assertEquals(ErrorCode.INVALID_REFRESH_TOKEN, exception.getCode());
+        verifyNoInteractions(principals, resolver, tokenFactory);
+    }
+
+    @Test
+    void refreshRejectsReusedToken() {
+        when(refreshTokens.rotate(eq("reused-refresh-token"), any()))
+                .thenReturn(Uni.createFrom().item(
+                        new Rotation.Reused(UUID.randomUUID(), UUID.randomUUID())));
+
+        KeyMasterException exception = assertThrows(
+                KeyMasterException.class,
+                () -> service.refresh(new RefreshRequest("reused-refresh-token"))
+                        .await().indefinitely()
+        );
+
+        assertEquals(ErrorCode.INVALID_REFRESH_TOKEN, exception.getCode());
+        verifyNoInteractions(principals, resolver, tokenFactory);
+    }
+
+    @Test
+    void refreshRejectsRotatedTokenOfUnavailablePrincipal() {
+        UUID principalId = UUID.randomUUID();
+
+        when(refreshTokens.rotate(eq("old-refresh-token"), any()))
+                .thenReturn(Uni.createFrom().item(
+                        new Rotation.Rotated("new-refresh-token", principalId, UUID.randomUUID())));
+        when(principals.getSubjectById(principalId)).thenReturn(Uni.createFrom().nullItem());
+
+        KeyMasterException exception = assertThrows(
+                KeyMasterException.class,
+                () -> service.refresh(new RefreshRequest("old-refresh-token"))
+                        .await().indefinitely()
+        );
+
+        assertEquals(ErrorCode.INVALID_REFRESH_TOKEN, exception.getCode());
+        verifyNoInteractions(resolver, tokenFactory);
     }
 
     private void assertRejectedWithoutHasher(char[] password) {
