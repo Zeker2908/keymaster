@@ -18,6 +18,21 @@ public class RefreshTokenRepository implements PanacheRepositoryBase<RefreshToke
         return find("tokenHash = :hash", Map.of("hash", tokenHash)).firstResult();
     }
 
+    public Uni<UUID> findPrincipalIdByActiveTokenHash(byte[] tokenHash, Instant now) {
+        return getSession()
+                .chain(session -> session.createQuery("""
+                                select rt.principal.id
+                                from RefreshToken rt
+                                where rt.tokenHash = :hash
+                                    and rt.usedAt is null
+                                    and rt.revokedAt is null
+                                    and rt.timeline.expiresAt > :now
+                                """, UUID.class)
+                        .setParameter("hash", tokenHash)
+                        .setParameter("now", now)
+                        .getSingleResultOrNull());
+    }
+
     public Uni<List<UUID>> findOldestLiveSessionIds(UUID principalId, Instant now, int limit) {
         return getSession()
                 .chain(session -> session.createQuery("""
@@ -73,6 +88,14 @@ public class RefreshTokenRepository implements PanacheRepositoryBase<RefreshToke
                 where tokenHash = ?3
                   and revokedAt is null
                 """, now, reason, tokenHash);
+    }
+
+    public Uni<Integer> revokeAll(UUID principalId, RevokedReason reason, Instant now) {
+        return update("""
+                revokedAt = ?1, revokedReason = ?2
+                where principal.id = ?3
+                  and revokedAt is null
+                """, now, reason, principalId);
     }
 
     public Uni<Integer> revokeSession(UUID sessionId, RevokedReason reason, Instant now) {

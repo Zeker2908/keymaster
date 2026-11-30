@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.config.RefreshConfig;
 import ru.zeker.keymaster.domain.Consts;
+import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.entity.RefreshToken;
 import ru.zeker.keymaster.domain.jwt.RefreshTimeline;
@@ -21,12 +22,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 @Slf4j
 @ApplicationScoped
 public class RefreshTokenService {
 
     private static final int TOKEN_BYTES = 32;
+    private static final Pattern FORMAT = Pattern.compile(Patterns.REFRESH_TOKEN);
 
     private final Duration ttl;
     private final Duration absoluteTtl;
@@ -66,6 +69,10 @@ public class RefreshTokenService {
     }
 
     public Uni<Rotation> rotate(String oldToken, Instant now) {
+        if (!isWellFormed(oldToken)) {
+            return invalid();
+        }
+
         byte[] hash = Secrets.sha256(oldToken.getBytes(StandardCharsets.UTF_8));
 
         return Panache.withTransaction(() -> refreshTokens.claimAndGet(hash, now)
@@ -82,17 +89,55 @@ public class RefreshTokenService {
     }
 
     public Uni<Void> revoke(String token, RevokedReason reason, Instant now) {
+        if (!isWellFormed(token)) {
+            log.debug("Refresh token revocation skipped: invalid token format");
+            return Uni.createFrom().voidItem();
+        }
+
         byte[] hash = Secrets.sha256(token.getBytes(StandardCharsets.UTF_8));
 
         return Panache.withTransaction(() -> refreshTokens.revoke(hash, reason, now)
-                .invoke(updated -> {
-                    if (updated == 0) {
-                        log.debug("Refresh token already revoked or not found");
-                    } else {
-                        log.info("Refresh token revoked, reason={}, updated={}", reason, updated);
+                        .invoke(updated -> {
+                            if (updated == 0) {
+                                log.debug("Refresh token already revoked or not found");
+                            } else {
+                                log.info("Refresh token revoked, reason={}", reason);
+                            }
+                        })
+                        .replaceWithVoid())
+                .onFailure().invoke(e -> log.error("Failed to revoke refresh token, reason={}", reason, e));
+    }
+
+    public Uni<Void> revokeAll(String token, RevokedReason reason, Instant now) {
+        if (!isWellFormed(token)) {
+            log.debug("Revoke all skipped: invalid refresh token format");
+            return Uni.createFrom().voidItem();
+        }
+
+        byte[] hash = Secrets.sha256(token.getBytes(StandardCharsets.UTF_8));
+
+        return Panache.withTransaction(() -> refreshTokens.findPrincipalIdByActiveTokenHash(hash, now)
+                .chain(principalId -> {
+                    if (principalId == null) {
+                        log.debug("Revoke all skipped: refresh token not found");
+                        return Uni.createFrom().voidItem();
                     }
+
+                    log.info("Revoke all requested: userId={}, reason={}", principalId, reason);
+
+                    return refreshTokens.revokeAll(principalId, reason, now)
+                            .invoke(updated -> {
+                                if (updated == 0) {
+                                    log.debug("No active refresh tokens to revoke: userId={}, reason={}",
+                                            principalId, reason);
+                                } else {
+                                    log.info("Revoked {} refresh tokens: userId={}, reason={}",
+                                            updated, principalId, reason);
+                                }
+                            })
+                            .replaceWithVoid();
                 })
-                .replaceWithVoid());
+                .onFailure().invoke(e -> log.error("Failed to revoke all refresh tokens", e)));
     }
 
     private Uni<Void> enforceSessionLimit(UUID userId, Instant now) {
@@ -126,7 +171,7 @@ public class RefreshTokenService {
         Instant expiresAt = min(now.plus(ttl), sessionExpiresAt);
 
         if (!expiresAt.isAfter(now)) {
-            log.info("Refresh token session expired, sessionId={}, principalId={}, sessionExpiresAt={}",
+            log.info("Refresh token session expired, sessionId={}, userId={}, sessionExpiresAt={}",
                     sessionId, principalId, sessionExpiresAt);
             return invalid();
         }
@@ -135,13 +180,13 @@ public class RefreshTokenService {
 
         return persistNewToken(hash -> mapper.toNextEntity(previous, hash, timeline))
                 .<Rotation>map(token -> new Rotation.Rotated(token, principalId, sessionId))
-                .invoke(() -> log.info("Refresh token rotated, sessionId={}, principalId={}",
+                .invoke(() -> log.info("Refresh token rotated, sessionId={}, userId={}",
                         sessionId, principalId));
     }
 
     private Uni<Rotation> classifyFailure(RefreshToken existing, Instant now) {
         if (existing == null) {
-            log.warn("Refresh token not found");
+            log.debug("Refresh token not found");
             return invalid();
         }
 
@@ -150,7 +195,7 @@ public class RefreshTokenService {
 
         // использован, но не отозван: reuse detection
         if (existing.getUsedAt() != null && existing.getRevokedAt() == null) {
-            log.warn("Refresh token reuse detected, revoking session. sessionId={}, principalId={}, usedAt={}",
+            log.warn("Refresh token reuse detected, revoking session. sessionId={}, userId={}, usedAt={}",
                     sessionId, principalId, existing.getUsedAt());
 
             return refreshTokens.revokeSession(sessionId, RevokedReason.REUSE, now)
@@ -160,10 +205,10 @@ public class RefreshTokenService {
         }
 
         if (existing.getRevokedAt() != null) {
-            log.info("Refresh token already revoked, sessionId={}, principalId={}, revokedAt={}",
+            log.debug("Refresh token already revoked, sessionId={}, userId={}, revokedAt={}",
                     sessionId, principalId, existing.getRevokedAt());
         } else {
-            log.info("Refresh token expired, sessionId={}, principalId={}",
+            log.debug("Refresh token expired, sessionId={}, userId={}",
                     sessionId, principalId);
         }
         return invalid();
@@ -199,17 +244,21 @@ public class RefreshTokenService {
         }
     }
 
-    private Uni<Rotation> invalid() {
-        return Uni.createFrom().item(new Rotation.Invalid());
-    }
-
-    private Instant min(Instant first, Instant second) {
-        return first.isBefore(second) ? first : second;
-    }
-
     private byte[] generateTokenBytes() {
         byte[] bytes = new byte[TOKEN_BYTES];
         random.nextBytes(bytes);
         return bytes;
+    }
+
+    private static Uni<Rotation> invalid() {
+        return Uni.createFrom().item(new Rotation.Invalid());
+    }
+
+    private static Instant min(Instant first, Instant second) {
+        return first.isBefore(second) ? first : second;
+    }
+
+    private static boolean isWellFormed(String token) {
+        return token != null && FORMAT.matcher(token).matches();
     }
 }

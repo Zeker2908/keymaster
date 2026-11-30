@@ -91,9 +91,9 @@ class RefreshIntegrationTest extends IntegrationTestBase {
                 .when()
                 .post("/v1/auth/refresh")
                 .then()
-                .statusCode(400)
-                .body("error", equalTo("Bad Request"))
-                .body("message", equalTo("Validation failed"));
+                .statusCode(401)
+                .body("error", equalTo("INVALID_REFRESH_TOKEN"))
+                .body("message", equalTo("Invalid refresh token"));
     }
 
     @Test
@@ -158,6 +158,93 @@ class RefreshIntegrationTest extends IntegrationTestBase {
     @Test
     void rejectsWebRefreshWithoutCookie() {
         given()
+                .when()
+                .post("/v1/auth/web/refresh")
+                .then()
+                .statusCode(401)
+                .body("error", equalTo("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    void logoutAllRevokesAllSessions() {
+        Response created = createUser(List.of());
+        String login = created.jsonPath().getString("login");
+
+        String firstToken = login(login).jsonPath().getString("refreshToken");
+        String secondToken = login(login).jsonPath().getString("refreshToken");
+
+        assertNotEquals(firstToken, secondToken);
+
+        given()
+                .contentType(ContentType.JSON)
+                .body(Map.of("refreshToken", firstToken))
+                .when()
+                .post("/v1/auth/logout/all")
+                .then()
+                .statusCode(204);
+
+        refresh(firstToken).then()
+                .statusCode(401)
+                .body("error", equalTo("INVALID_REFRESH_TOKEN"));
+
+        refresh(secondToken).then()
+                .statusCode(401)
+                .body("error", equalTo("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    void logoutAllWebRevokesAllSessionsAndClearsCookie() {
+        Response created = createUser(List.of());
+        String login = created.jsonPath().getString("login");
+
+        Response firstLogin = given()
+                .contentType(ContentType.JSON)
+                .body(Map.of("login", login, "password", VALID_PASSWORD))
+                .when()
+                .post("/v1/auth/web/login");
+
+        Response secondLogin = given()
+                .contentType(ContentType.JSON)
+                .body(Map.of("login", login, "password", VALID_PASSWORD))
+                .when()
+                .post("/v1/auth/web/login");
+
+        firstLogin.then().statusCode(200);
+        secondLogin.then().statusCode(200);
+
+        String firstCookie = firstLogin.cookie(cookieConfig.name());
+        String secondCookie = secondLogin.cookie(cookieConfig.name());
+
+        assertNotNull(firstCookie);
+        assertNotNull(secondCookie);
+        assertNotEquals(firstCookie, secondCookie);
+
+        Response logout = given()
+                .cookie(cookieConfig.name(), firstCookie)
+                .when()
+                .post("/v1/auth/web/logout/all");
+
+        logout.then()
+                .statusCode(204);
+
+        String setCookie = logout.getHeader("Set-Cookie");
+
+        assertNotNull(setCookie);
+        org.junit.jupiter.api.Assertions.assertTrue(
+                setCookie.contains(cookieConfig.name() + "="));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                setCookie.toLowerCase().contains("max-age=0"));
+
+        given()
+                .cookie(cookieConfig.name(), firstCookie)
+                .when()
+                .post("/v1/auth/web/refresh")
+                .then()
+                .statusCode(401)
+                .body("error", equalTo("INVALID_REFRESH_TOKEN"));
+
+        given()
+                .cookie(cookieConfig.name(), secondCookie)
                 .when()
                 .post("/v1/auth/web/refresh")
                 .then()

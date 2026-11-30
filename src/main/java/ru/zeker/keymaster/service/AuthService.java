@@ -12,7 +12,6 @@ import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.LoginRequest;
-import ru.zeker.keymaster.dto.request.RefreshRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -96,7 +95,7 @@ public class AuthService {
                 .chain(rotation -> switch (rotation) {
                     case Rotation.Rotated rotated -> issueRefreshedTokens(rotated, now);
                     case Rotation.Reused reused -> {
-                        log.warn("Refresh token reuse rejected: principalId={}, sessionId={}",
+                        log.warn("Refresh token reuse rejected: userId={}, sessionId={}",
                                 reused.principalId(), reused.sessionId());
                         yield invalidRefresh();
                     }
@@ -105,7 +104,13 @@ public class AuthService {
     }
 
     public Uni<Void> logout(String refreshToken) {
+        log.info("Logout requested");
         return refreshTokens.revoke(refreshToken, RevokedReason.LOGOUT, clock.instant());
+    }
+
+    public Uni<Void> logoutAll(String refreshToken) {
+        log.info("Logout all sessions requested");
+        return refreshTokens.revokeAll(refreshToken, RevokedReason.LOGOUT, clock.instant());
     }
 
     private Uni<TokensResponse> doLogin(LoginRequest request) {
@@ -144,14 +149,14 @@ public class AuthService {
         return principals.getSubjectById(rotated.principalId())
                 .chain(subject -> {
                     if (subject == null) {
-                        log.warn("Refresh token belongs to an unavailable principal: principalId={}, sessionId={}",
+                        log.warn("Refresh token belongs to an unavailable principal: userId={}, sessionId={}",
                                 rotated.principalId(), rotated.sessionId());
                         return invalidRefresh();
                     }
 
                     return issueAccessToken(subject, rotated.newToken(), now);
                 })
-                .invoke(() -> log.info("Refresh succeeded: principalId={}, sessionId={}",
+                .invoke(() -> log.info("Refresh succeeded: userId={}, sessionId={}",
                         rotated.principalId(), rotated.sessionId()));
     }
 

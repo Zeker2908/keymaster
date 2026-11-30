@@ -31,6 +31,16 @@ public class CookieService {
                 .build();
     }
 
+    public NewCookie clearRefreshToken() {
+        return new NewCookie.Builder(name)
+                .value(StringUtils.EMPTY)
+                .sameSite(sameSite)
+                .httpOnly(true)
+                .secure(secure)
+                .maxAge(0)
+                .build();
+    }
+
     public Optional<String> refreshToken(HttpHeaders headers) {
         return Optional.ofNullable(headers.getCookies().get(name))
                 .map(Cookie::getValue)
