@@ -8,7 +8,6 @@ public record WebTokenResponse(
         String tokenType,
         long expiresIn
 ) {
-
     public static WebTokenResponse of(TokensResponse tokensResponse) {
         return new WebTokenResponse(
                 tokensResponse.accessToken(),
@@ -16,5 +15,4 @@ public record WebTokenResponse(
                 tokensResponse.expiresIn()
         );
     }
-
 }

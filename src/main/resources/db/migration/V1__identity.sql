@@ -29,6 +29,9 @@ CREATE TABLE role (
 INSERT INTO role (name, description)
 VALUES ('admin', 'Full administrative access to keymaster');
 
+INSERT INTO role (name, description)
+VALUES ('account', 'Self-service access to own account. Assigned to every user automatically; cannot be revoked.');
+
 CREATE TABLE principal_role (
     principal_id uuid        NOT NULL REFERENCES principal (id) ON DELETE CASCADE,
     role_id      uuid        NOT NULL REFERENCES role (id) ON DELETE RESTRICT,

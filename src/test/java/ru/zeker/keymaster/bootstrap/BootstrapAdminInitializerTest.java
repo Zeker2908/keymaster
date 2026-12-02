@@ -40,7 +40,7 @@ class BootstrapAdminInitializerTest extends IntegrationTestBase {
                   AND r.name = 'admin'
                 """, userId));
 
-        assertEquals(2L, bootstrapAuditCount(userId));
+        assertEquals(3L, bootstrapAuditCount(userId));
     }
 
     @Test

@@ -10,7 +10,6 @@ import java.util.List;
 
 @RegisterForReflection
 public record NewClientRequest(
-
         @NotBlank
         @Size(min = 3, max = 32)
         @Pattern(regexp = Patterns.LOGIN)

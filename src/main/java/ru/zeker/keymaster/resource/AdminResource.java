@@ -3,6 +3,8 @@ package ru.zeker.keymaster.resource;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
@@ -34,7 +36,6 @@ import java.util.UUID;
 @RequireAdmin
 @ApplicationScoped
 @RequiredArgsConstructor
-@Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 public class AdminResource {
 
@@ -44,6 +45,7 @@ public class AdminResource {
 
     @POST
     @Path("/users")
+    @Consumes(MediaType.APPLICATION_JSON)
     public Uni<Response> createUser(@Valid NewUserRequest request) {
         return principals.create(context.actor(), request)
                 .map(user -> Response.created(
@@ -54,16 +56,18 @@ public class AdminResource {
 
     @GET
     @Path("/users")
-    public Uni<PageResponse<UserResponse>> getUsers(@QueryParam("page") int page,
-                                                    @QueryParam("size") @DefaultValue("20") int size) {
+    public Uni<PageResponse<UserResponse>> getUsers(
+            @QueryParam("page") @Min(0) int page,
+            @QueryParam("size") @DefaultValue("20") @Min(1) @Max(200) int size) {
         return principals.getAllPageable(page, size);
     }
 
     @GET
     @Path("/users/{id}")
-    public Uni<UserResponse> getUser(@PathParam("id")
-                                     @Pattern(regexp = Patterns.UUID, message = "must be a valid UUID")
-                                     String id) {
+    public Uni<UserResponse> getUser(
+            @PathParam("id")
+            @Pattern(regexp = Patterns.UUID, message = "must be a valid UUID")
+            String id) {
         return principals.getById(UUID.fromString(id));
     }
 
@@ -94,9 +98,30 @@ public class AdminResource {
     }
 
     @POST
+    @Path("/users/{id}/disable")
+    public Uni<Response> disableUser(
+            @PathParam("id")
+            @Pattern(regexp = Patterns.UUID, message = "must be a valid UUID")
+            String id) {
+        return principals.disable(context.actor(), UUID.fromString(id))
+                .replaceWith(Response.noContent().build());
+    }
+
+    @POST
+    @Path("/users/{id}/enable")
+    public Uni<Response> enableUser(
+            @PathParam("id")
+            @Pattern(regexp = Patterns.UUID, message = "must be a valid UUID")
+            String id) {
+        return principals.enable(context.actor(), UUID.fromString(id))
+                .replaceWith(Response.noContent().build());
+    }
+
+    @POST
     @Path("/roles")
+    @Consumes(MediaType.APPLICATION_JSON)
     public Uni<Response> addRole(@Valid NewRoleRequest request) {
         return roles.create(context.actor(), request)
-                .map((response) -> Response.status(Response.Status.CREATED).entity(response).build());
+                .map(response -> Response.status(Response.Status.CREATED).entity(response).build());
     }
 }

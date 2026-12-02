@@ -21,6 +21,14 @@ public final class AuditDetails {
         return details;
     }
 
+    public static Map<String, Object> userDisabled(String login) {
+        return Map.of("login", login);
+    }
+
+    public static Map<String, Object> userEnabled(String login) {
+        return Map.of("login", login);
+    }
+
     public static Map<String, Object> roleAssigned(Role role) {
         return Map.of("role", role.getName());
     }

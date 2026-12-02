@@ -108,6 +108,22 @@ public class RefreshTokenService {
                 .onFailure().invoke(e -> log.error("Failed to revoke refresh token, reason={}", reason, e));
     }
 
+    public Uni<Void> revokeAllForPrincipal(UUID principalId, RevokedReason reason, Instant now) {
+        log.info("Revoke all requested: userId={}, reason={}", principalId, reason);
+
+        return refreshTokens.revokeAll(principalId, reason, now)
+                .invoke(updated -> {
+                    if (updated == 0) {
+                        log.debug("No active refresh tokens to revoke: userId={}, reason={}",
+                                principalId, reason);
+                    } else {
+                        log.info("Revoked {} refresh tokens: userId={}, reason={}",
+                                updated, principalId, reason);
+                    }
+                })
+                .replaceWithVoid();
+    }
+
     public Uni<Void> revokeAll(String token, RevokedReason reason, Instant now) {
         if (!isWellFormed(token)) {
             log.debug("Revoke all skipped: invalid refresh token format");

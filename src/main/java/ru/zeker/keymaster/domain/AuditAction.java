@@ -5,6 +5,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum AuditAction {
     USER_CREATED("user.created"),
+    USER_DISABLED("user.disabled"),
+    USER_ENABLED("user.enabled"),
     ROLE_CREATED("role.created"),
     ROLE_ASSIGNED("role.assigned"),
     ROLE_REVOKED("role.revoked"),

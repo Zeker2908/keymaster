@@ -105,8 +105,9 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
         assertEquals(login, response.jsonPath().getString("login"));
         assertEquals("USER", response.jsonPath().getString("kind"));
         assertEquals("ACTIVE", response.jsonPath().getString("status"));
-        assertEquals(1, response.jsonPath().getList("roles").size());
-        assertEquals("admin", response.jsonPath().getString("roles[0].name"));
+        assertEquals(2, response.jsonPath().getList("roles").size());
+        assertEquals("account", response.jsonPath().getString("roles[0].name"));
+        assertEquals("admin", response.jsonPath().getString("roles[1].name"));
         assertNotNull(response.jsonPath().getString("createdAt"));
 
         String location = response.header("Location");
@@ -132,7 +133,8 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
                 ))
                 .then()
                 .statusCode(201)
-                .body("roles.size()", equalTo(0));
+                .body("roles.size()", equalTo(1))
+                .body("roles[0].name", equalTo("account"));
     }
 
     @Test
@@ -159,7 +161,7 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
                 .orElseThrow(() -> new AssertionError("user '" + login + "' not found in page"));
 
         assertEquals(userId, user.get("id"));
-        assertEquals(List.of(Map.of("name", "admin")), user.get("roles"));
+        assertEquals(List.of(Map.of("name", "account"), Map.of("name", "admin")), user.get("roles"));
     }
 
     @Test
@@ -228,10 +230,11 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/users/{id}", userId)
                 .then()
                 .statusCode(200)
-                .body("roles.size()", equalTo(1))
-                .body("roles[0].name", equalTo("admin"));
+                .body("roles.size()", equalTo(2))
+                .body("roles[0].name", equalTo("account"))
+                .body("roles[1].name", equalTo("admin"));
 
-        assertEquals(1L, count("""
+        assertEquals(2L, count("""
                 SELECT count(*) AS c
                 FROM keymaster.principal_role
                 WHERE principal_id = $1
@@ -269,9 +272,10 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/users/{id}", userId)
                 .then()
                 .statusCode(200)
-                .body("roles.size()", equalTo(0));
+                .body("roles.size()", equalTo(1))
+                .body("roles[0].name", equalTo("account"));
 
-        assertEquals(0L, count("""
+        assertEquals(1L, count("""
                 SELECT count(*) AS c
                 FROM keymaster.principal_role
                 WHERE principal_id = $1
@@ -451,9 +455,9 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
         Response response = createUser(uniqueLogin(), List.of("admin", roleName));
         UUID userId = UUID.fromString(response.jsonPath().getString("id"));
 
-        assertEquals(2, response.jsonPath().getList("roles").size());
+        assertEquals(3, response.jsonPath().getList("roles").size());
 
-        assertEquals(3L, count("""
+        assertEquals(4L, count("""
             SELECT count(*) AS c
             FROM keymaster.audit_log
             WHERE target_id = $1

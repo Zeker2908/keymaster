@@ -29,8 +29,10 @@ class RoleAssignmentTest extends IntegrationTestBase {
 
         assertEquals(1L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.principal_role
-                WHERE principal_id = $1
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'admin'
                 """, UUID.fromString(userId)));
 
         assertEquals(1L, count("""
@@ -48,8 +50,10 @@ class RoleAssignmentTest extends IntegrationTestBase {
 
         assertEquals(1L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.principal_role
-                WHERE principal_id = $1
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'admin'
                 """, UUID.fromString(userId)));
 
         assertEquals(1L, count("""
@@ -58,6 +62,7 @@ class RoleAssignmentTest extends IntegrationTestBase {
                 WHERE action = 'role.assigned'
                   AND target_type = 'user'
                   AND target_id = $1
+                  AND details->>'role' = 'admin'
                 """, userId));
     }
 
@@ -85,8 +90,10 @@ class RoleAssignmentTest extends IntegrationTestBase {
 
         assertEquals(1L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.principal_role
-                WHERE principal_id = $1
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'admin'
                 """, UUID.fromString(userId)));
 
         assertEquals(1L, count("""
@@ -95,6 +102,7 @@ class RoleAssignmentTest extends IntegrationTestBase {
                 WHERE action = 'role.assigned'
                   AND target_type = 'user'
                   AND target_id = $1
+                  AND details->>'role' = 'admin'
                 """, userId));
     }
 
@@ -117,8 +125,10 @@ class RoleAssignmentTest extends IntegrationTestBase {
 
         assertEquals(0L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.principal_role
-                WHERE principal_id = $1
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'admin'
                 """, UUID.fromString(userId)));
     }
 

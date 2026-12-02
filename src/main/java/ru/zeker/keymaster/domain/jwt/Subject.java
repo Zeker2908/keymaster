@@ -1,7 +1,6 @@
 package ru.zeker.keymaster.domain.jwt;
 
 import io.quarkus.runtime.annotations.RegisterForReflection;
-import lombok.ToString;
 
 import java.util.List;
 import java.util.UUID;

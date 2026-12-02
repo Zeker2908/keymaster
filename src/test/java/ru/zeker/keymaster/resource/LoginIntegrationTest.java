@@ -94,7 +94,7 @@ class LoginIntegrationTest extends IntegrationTestBase {
         assertEquals(userId.toString(), claims.getSubject());
         assertEquals("http://keymaster", claims.getIssuer());
         assertEquals(List.of("gatekeeper"), claims.getAudience());
-        assertEquals(List.of(role), claims.getStringListClaim("roles"));
+        assertEquals(List.of("account", role), claims.getStringListClaim("roles"));
         assertNotNull(claims.getJWTID());
         assertNotNull(claims.getIssueTime());
         assertNotNull(claims.getExpirationTime());

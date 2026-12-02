@@ -58,7 +58,7 @@ class PasswordHasherTest {
     }
 
     @Test
-    void hash_shouldReturnHashAndWipePassword() {
+    void hashShouldReturnHashAndWipePassword() {
         char[] password = "password123".toCharArray();
         AtomicReference<char[]> normalized = new AtomicReference<>();
         String expectedHash = "$argon2id$test";
@@ -79,7 +79,7 @@ class PasswordHasherTest {
     }
 
     @Test
-    void verify_shouldReturnTrueAndWipePassword() {
+    void verifyShouldReturnTrueAndWipePassword() {
         char[] password = "password123".toCharArray();
         AtomicReference<char[]> normalized = new AtomicReference<>();
         String hash = "$argon2id$test";
@@ -100,7 +100,7 @@ class PasswordHasherTest {
     }
 
     @Test
-    void verify_shouldReturnFalseAndWipePassword() {
+    void verifyShouldReturnFalseAndWipePassword() {
         char[] password = "wrong-password".toCharArray();
         AtomicReference<char[]> normalized = new AtomicReference<>();
         String hash = "$argon2id$test";
@@ -121,7 +121,7 @@ class PasswordHasherTest {
     }
 
     @Test
-    void hash_shouldWipePasswordWhenArgon2Fails() {
+    void hashShouldWipePasswordWhenArgon2Fails() {
         char[] password = "password123".toCharArray();
         AtomicReference<char[]> normalized = new AtomicReference<>();
         RuntimeException exception = new IllegalStateException("Argon2 failed");
@@ -143,7 +143,7 @@ class PasswordHasherTest {
     }
 
     @Test
-    void hash_shouldThrowServiceOverloadedExceptionWhenExecutorRejectsTask() {
+    void hashShouldThrowServiceOverloadedExceptionWhenExecutorRejectsTask() {
         PasswordHasher rejectingHasher = new PasswordHasher(
                 argon2, config, new RejectingExecutorService()
         );

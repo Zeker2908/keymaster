@@ -64,6 +64,8 @@ Identity & Access Service: небольшой сервис аутентифик�
 | `GET /admin/users/{id}`                   | Получить пользователя                 | 2    | готово |
 | `PUT /admin/users/{id}/roles/{role}`      | Назначить роль (идемпотентно)         | 2    | готово |
 | `DELETE /admin/users/{id}/roles/{role}`   | Снять роль (защита последнего админа) | 2    | готово |
+| `POST /admin/users/{id}/disable`          | Заблокировать и отозвать сессии       | 2    | готово |
+| `POST /admin/users/{id}/enable`           | Разблокировать пользователя           | 2    | готово |
 | `POST /admin/roles`                       | Создать роль                          | 2    | готово |
 | `GET /jwks`                               | Публичные ключи для гейтвея           | 4    | готово |
 | `POST /auth/login`                        | Логин, выдача токенов                 | 5    | план   |

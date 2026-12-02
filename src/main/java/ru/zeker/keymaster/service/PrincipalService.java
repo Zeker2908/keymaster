@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.domain.AuditAction;
 import ru.zeker.keymaster.domain.PasswordViolation;
+import ru.zeker.keymaster.domain.PrincipalStatus;
+import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.entity.Role;
@@ -22,12 +24,16 @@ import ru.zeker.keymaster.mapper.PrincipalMapper;
 import ru.zeker.keymaster.repository.CredentialRepository;
 import ru.zeker.keymaster.repository.PrincipalRepository;
 import ru.zeker.keymaster.repository.PrincipalRoleRepository;
+import ru.zeker.keymaster.service.jwt.RefreshTokenService;
 import ru.zeker.keymaster.service.password.PasswordHasher;
 import ru.zeker.keymaster.util.AuditDetails;
 import ru.zeker.keymaster.util.PasswordPolicy;
 import ru.zeker.keymaster.util.Secrets;
 
+import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Slf4j
@@ -36,6 +42,7 @@ import java.util.UUID;
 public class PrincipalService {
 
     private static final String ADMIN_ROLE = "admin";
+    private static final String ACCOUNT_ROLE = "account";
 
     private final PrincipalRepository principals;
     private final CredentialRepository credentials;
@@ -44,6 +51,8 @@ public class PrincipalService {
     private final AuditService audits;
     private final PrincipalMapper mapper;
     private final PasswordHasher hasher;
+    private final RefreshTokenService refreshTokens;
+    private final Clock clock;
 
     public Uni<Subject> getByLogin(String login) {
         String normalized = LoginNormalizer.normalize(login);
@@ -137,7 +146,74 @@ public class PrincipalService {
                         .chain(role -> revokeWithAdminGuard(actor, principal, role))));
     }
 
+    public Uni<Void> disable(Actor actor, UUID userId) {
+        log.info("Disabling user id={}", userId);
+
+        return Panache.withTransaction(() -> principals.findById(userId)
+                .onItem().ifNull().failWith(() ->
+                        new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                .chain(principal -> {
+                    if (principal.getStatus() == PrincipalStatus.DISABLED) {
+                        log.debug("User id={} is already disabled", userId);
+                        return Uni.createFrom().voidItem();
+                    }
+
+                    return ensureNotLastActiveAdmin(principal)
+                            .chain(() -> changeStatus(actor, principal, PrincipalStatus.DISABLED,
+                                    AuditAction.USER_DISABLED, AuditDetails.userDisabled(principal.getLogin())))
+                            .chain(() -> refreshTokens.revokeAllForPrincipal(
+                                    principal.getId(), RevokedReason.USER_DISABLED, clock.instant()));
+                }))
+                .replaceWithVoid();
+    }
+
+    public Uni<Void> enable(Actor actor, UUID userId) {
+        log.info("Enabling user id={}", userId);
+
+        return Panache.withTransaction(() -> principals.findById(userId)
+                .onItem().ifNull().failWith(() ->
+                        new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                .chain(principal -> {
+                    if (principal.getStatus() == PrincipalStatus.ACTIVE) {
+                        log.debug("User id={} is already active", userId);
+                        return Uni.createFrom().voidItem();
+                    }
+
+                    return changeStatus(actor, principal, PrincipalStatus.ACTIVE,
+                            AuditAction.USER_ENABLED, AuditDetails.userEnabled(principal.getLogin()));
+                }))
+                .replaceWithVoid();
+    }
+
+    private Uni<Void> ensureNotLastActiveAdmin(Principal principal) {
+        return roles.lockByName(ADMIN_ROLE)
+                .chain(adminRole -> principalRoles
+                        .existsByPrincipalIdAndRoleId(principal.getId(), adminRole.getId())
+                        .chain(assigned -> {
+                            if (!assigned) {
+                                return Uni.createFrom().voidItem();
+                            }
+                            return principalRoles.countActiveByRoleIdExcludingPrincipal(
+                                            adminRole.getId(), principal.getId())
+                                    .chain(remaining -> remaining > 0
+                                            ? Uni.createFrom().voidItem()
+                                            : Uni.createFrom().failure(
+                                            new KeyMasterException(ErrorCode.LAST_ADMIN)));
+                        }));
+    }
+
+    private Uni<Void> changeStatus(Actor actor, Principal principal, PrincipalStatus status,
+                                   AuditAction action, Map<String, ?> details) {
+        principal.setStatus(status);
+        return principals.flush()
+                .chain(() -> audits.recordUser(actor, action, principal, details));
+    }
+
     private Uni<Void> revokeWithAdminGuard(Actor actor, Principal principal, Role role) {
+        if (ACCOUNT_ROLE.equals(role.getName())) {
+            return Uni.createFrom().failure(new KeyMasterException(ErrorCode.ROLE_NOT_REVOCABLE));
+        }
+
         if (!ADMIN_ROLE.equals(role.getName())) {
             return unlinkRole(actor, principal, role);
         }
@@ -166,7 +242,7 @@ public class PrincipalService {
     }
 
     private Uni<UserResponse> persistUser(Actor actor, NewUserRequest request, String hash) {
-        return roles.resolve(request.roles())
+        return resolveRoles(request.roles())
                 .chain(resolved -> {
                     log.debug("Resolved {} role(s) for user '{}': {}",
                             resolved.size(), request.login(), roleNames(resolved));
@@ -183,6 +259,15 @@ public class PrincipalService {
                             .chain(() -> assignRoles(actor, principal, resolved))
                             .map(applied -> mapper.toResponse(principal, applied));
                 });
+    }
+
+    private Uni<List<Role>> resolveRoles(List<String> requested) {
+        List<String> names = new ArrayList<>();
+        names.add(ACCOUNT_ROLE);
+        if (requested != null) {
+            names.addAll(requested);
+        }
+        return roles.resolve(names);
     }
 
     private Uni<List<Role>> assignRoles(Actor actor, Principal principal, List<Role> resolved) {

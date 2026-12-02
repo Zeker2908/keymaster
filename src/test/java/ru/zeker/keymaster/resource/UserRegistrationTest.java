@@ -27,8 +27,9 @@ class UserRegistrationTest extends IntegrationTestBase {
                 .body("login", equalTo(login))
                 .body("kind", equalTo("USER"))
                 .body("status", equalTo("ACTIVE"))
-                .body("roles.size()", equalTo(1))
-                .body("roles[0].name", equalTo("admin"))
+                .body("roles.size()", equalTo(2))
+                .body("roles[0].name", equalTo("account"))
+                .body("roles[1].name", equalTo("admin"))
                 .body("createdAt", notNullValue());
     }
 
@@ -77,7 +78,7 @@ class UserRegistrationTest extends IntegrationTestBase {
 
         createUser(login, List.of("admin", "admin"))
                 .then()
-                .body("roles.size()", equalTo(1));
+                .body("roles.size()", equalTo(2));
 
         var rows = pool.preparedQuery("""
                         SELECT a.action, a.details->'roles' AS roles
@@ -101,8 +102,8 @@ class UserRegistrationTest extends IntegrationTestBase {
             }
         }
 
-        assertEquals(List.of("user.created", "role.assigned"), actions);
-        assertEquals("[\"admin\"]", userCreatedRoles);
+        assertEquals(List.of("user.created", "role.assigned", "role.assigned"), actions);
+        assertEquals("[\"account\",\"admin\"]", userCreatedRoles);
     }
 
     @Test

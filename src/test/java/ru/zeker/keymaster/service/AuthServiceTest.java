@@ -13,7 +13,6 @@ import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
 import ru.zeker.keymaster.dto.request.LoginRequest;
-import ru.zeker.keymaster.dto.request.RefreshRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;

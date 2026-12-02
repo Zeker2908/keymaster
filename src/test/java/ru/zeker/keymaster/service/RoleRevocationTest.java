@@ -32,8 +32,10 @@ class RoleRevocationTest extends IntegrationTestBase {
 
         assertEquals(0L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.principal_role
-                WHERE principal_id = $1
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'admin'
                 """, UUID.fromString(userId)));
 
         assertEquals(1L, count("""
@@ -44,6 +46,24 @@ class RoleRevocationTest extends IntegrationTestBase {
                   AND target_id = $1
                   AND details->>'role' = 'admin'
                 """, userId));
+    }
+
+    @Test
+    void refusesToRevokeAccountRole() {
+        String userId = createUser(List.of()).jsonPath().getString("id");
+
+        revokeRole(userId, "account")
+                .then()
+                .statusCode(409)
+                .body("error", equalTo("ROLE_NOT_REVOCABLE"));
+
+        assertEquals(1L, count("""
+                SELECT count(*) AS c
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'account'
+                """, UUID.fromString(userId)));
     }
 
     @Test
@@ -120,8 +140,10 @@ class RoleRevocationTest extends IntegrationTestBase {
 
         assertEquals(1L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.principal_role
-                WHERE principal_id = $1
+                FROM keymaster.principal_role pr
+                JOIN keymaster.role r ON r.id = pr.role_id
+                WHERE pr.principal_id = $1
+                  AND r.name = 'admin'
                 """, targetId));
 
         assertEquals(0L, count("""
