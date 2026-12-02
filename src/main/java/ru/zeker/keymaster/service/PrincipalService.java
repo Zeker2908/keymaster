@@ -13,6 +13,7 @@ import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
+import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -22,8 +23,8 @@ import ru.zeker.keymaster.repository.CredentialRepository;
 import ru.zeker.keymaster.repository.PrincipalRepository;
 import ru.zeker.keymaster.repository.PrincipalRoleRepository;
 import ru.zeker.keymaster.service.password.PasswordHasher;
-import ru.zeker.keymaster.util.PasswordPolicy;
 import ru.zeker.keymaster.util.AuditDetails;
+import ru.zeker.keymaster.util.PasswordPolicy;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.util.List;
@@ -91,6 +92,24 @@ public class PrincipalService {
                 .chain(principal -> principalRoles.findRolesByPrincipalId(id)
                         .map(userRoles -> mapper.toResponse(principal, userRoles)))
                 .invoke(() -> log.info("User found, id={}", id)));
+    }
+
+    public Uni<PageResponse<UserResponse>> getAllPageable(int page, int size) {
+        return Panache.withSession(() -> principals.findUsers(page, size)
+                .chain(result -> principalRoles.findRolesByPrincipalIds(
+                                result.content().stream()
+                                        .map(Principal::getId)
+                                        .toList())
+                        .map(rolesByPrincipal -> new PageResponse<>(
+                                result.content().stream()
+                                        .map(principal -> mapper.toResponse(principal,
+                                                rolesByPrincipal.getOrDefault(principal.getId(), List.of())))
+                                        .toList(),
+                                result.page(),
+                                result.size(),
+                                result.totalElements(),
+                                result.totalPages()
+                        ))));
     }
 
     public Uni<Void> assignRole(Actor actor, UUID userId, String roleName) {

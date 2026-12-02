@@ -136,6 +136,33 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void listsUsersPageWithRoles() {
+        String login = uniqueLogin();
+        String userId = createUser(login, List.of("admin")).jsonPath().getString("id");
+
+        Response response = adminRequest()
+                .queryParam("page", 0)
+                .queryParam("size", 100)
+                .when()
+                .get("/v1/admin/users");
+
+        response.then()
+                .statusCode(200)
+                .body("page", equalTo(0))
+                .body("size", equalTo(100))
+                .body("totalElements", notNullValue())
+                .body("totalPages", notNullValue());
+
+        Map<String, Object> user = response.jsonPath().<Map<String, Object>>getList("content").stream()
+                .filter(candidate -> login.equals(candidate.get("login")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("user '" + login + "' not found in page"));
+
+        assertEquals(userId, user.get("id"));
+        assertEquals(List.of(Map.of("name", "admin")), user.get("roles"));
+    }
+
+    @Test
     void rejectsInvalidCreateRequest() {
         adminRequest()
                 .contentType(ContentType.JSON)

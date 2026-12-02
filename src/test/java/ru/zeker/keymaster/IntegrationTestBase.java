@@ -162,7 +162,7 @@ public abstract class IntegrationTestBase {
                         "description", "Test role"
                 ))
                 .when()
-                .post("/v1/admin/admin/roles");
+                .post("/v1/admin/roles");
 
         if (response.statusCode() == 201) {
             createdRoles.add(name);

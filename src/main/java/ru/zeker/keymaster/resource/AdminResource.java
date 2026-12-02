@@ -6,22 +6,25 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
 import lombok.RequiredArgsConstructor;
+import ru.zeker.keymaster.annotation.RequireAdmin;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.NewRoleRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
+import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
-import ru.zeker.keymaster.annotation.RequireAdmin;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.RoleService;
 
@@ -47,6 +50,13 @@ public class AdminResource {
                                 UriBuilder.fromPath("/v1/admin/users/{id}").build(user.id()))
                         .entity(user)
                         .build());
+    }
+
+    @GET
+    @Path("/users")
+    public Uni<PageResponse<UserResponse>> getUsers(@QueryParam("page") int page,
+                                                    @QueryParam("size") @DefaultValue("20") int size) {
+        return principals.getAllPageable(page, size);
     }
 
     @GET
@@ -84,7 +94,7 @@ public class AdminResource {
     }
 
     @POST
-    @Path("/admin/roles")
+    @Path("/roles")
     public Uni<Response> addRole(@Valid NewRoleRequest request) {
         return roles.create(context.actor(), request)
                 .map((response) -> Response.status(Response.Status.CREATED).entity(response).build());

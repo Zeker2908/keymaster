@@ -8,8 +8,11 @@ import ru.zeker.keymaster.domain.entity.PrincipalRole;
 import ru.zeker.keymaster.domain.entity.PrincipalRoleId;
 import ru.zeker.keymaster.domain.entity.Role;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class PrincipalRoleRepository implements PanacheRepositoryBase<PrincipalRole, PrincipalRoleId> {
@@ -19,6 +22,24 @@ public class PrincipalRoleRepository implements PanacheRepositoryBase<PrincipalR
                 principalId)
                 .project(Role.class)
                 .list();
+    }
+
+    public Uni<Map<UUID, List<Role>>> findRolesByPrincipalIds(Collection<UUID> principalIds) {
+        if (principalIds.isEmpty()) {
+            return Uni.createFrom().item(Map.of());
+        }
+
+        return find("""
+                        select pr
+                        from PrincipalRole pr
+                        join fetch pr.role
+                        where pr.id.principalId in ?1
+                        order by pr.role.name
+                        """, principalIds)
+                .list()
+                .map(links -> links.stream().collect(Collectors.groupingBy(
+                        link -> link.getId().getPrincipalId(),
+                        Collectors.mapping(PrincipalRole::getRole, Collectors.toList()))));
     }
 
     public Uni<Boolean> existsByPrincipalIdAndRoleId(UUID principalId, UUID roleId) {
