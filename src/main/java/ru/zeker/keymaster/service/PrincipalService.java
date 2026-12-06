@@ -15,6 +15,7 @@ import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
+import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
 import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
@@ -40,9 +41,6 @@ import java.util.UUID;
 @ApplicationScoped
 @RequiredArgsConstructor
 public class PrincipalService {
-
-    private static final String ADMIN_ROLE = "admin";
-    private static final String ACCOUNT_ROLE = "account";
 
     private final PrincipalRepository principals;
     private final CredentialRepository credentials;
@@ -78,21 +76,6 @@ public class PrincipalService {
         return Panache.withSession(() -> principals.findSubjectById(id));
     }
 
-    public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
-        log.info("Creating user '{}'", request.login());
-
-        List<PasswordViolation> violations = PasswordPolicy.validate(request.login(), request.password());
-        if (!violations.isEmpty()) {
-            log.warn("Password policy violated for user '{}', violations={}", request.login(), violations);
-            Secrets.wipe(request.password());
-            return Uni.createFrom().failure(new PasswordPolicyException(violations));
-        }
-
-        return hasher.hash(request.password())
-                .chain(hash -> Panache.withTransaction(() -> persistUser(actor, request, hash)))
-                .invoke(response -> log.info("User '{}' created, id={}", response.login(), response.id()));
-    }
-
     public Uni<UserResponse> getById(UUID id) {
         log.info("Searching for user, id={}", id);
         return Panache.withSession(() -> principals.findById(id)
@@ -119,6 +102,14 @@ public class PrincipalService {
                                 result.totalElements(),
                                 result.totalPages()
                         ))));
+    }
+
+    public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
+        log.info("Creating user '{}'", request.login());
+        validatePassword(request.login(), request.password());
+        return hasher.hash(request.password())
+                .chain(hash -> Panache.withTransaction(() -> persistUser(actor, request, hash)))
+                .invoke(response -> log.info("User '{}' created, id={}", response.login(), response.id()));
     }
 
     public Uni<Void> assignRole(Actor actor, UUID userId, String roleName) {
@@ -150,20 +141,20 @@ public class PrincipalService {
         log.info("Disabling user id={}", userId);
 
         return Panache.withTransaction(() -> principals.findById(userId)
-                .onItem().ifNull().failWith(() ->
-                        new KeyMasterException(ErrorCode.USER_NOT_FOUND))
-                .chain(principal -> {
-                    if (principal.getStatus() == PrincipalStatus.DISABLED) {
-                        log.debug("User id={} is already disabled", userId);
-                        return Uni.createFrom().voidItem();
-                    }
+                        .onItem().ifNull().failWith(() ->
+                                new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                        .chain(principal -> {
+                            if (principal.getStatus() == PrincipalStatus.DISABLED) {
+                                log.debug("User id={} is already disabled", userId);
+                                return Uni.createFrom().voidItem();
+                            }
 
-                    return ensureNotLastActiveAdmin(principal)
-                            .chain(() -> changeStatus(actor, principal, PrincipalStatus.DISABLED,
-                                    AuditAction.USER_DISABLED, AuditDetails.userDisabled(principal.getLogin())))
-                            .chain(() -> refreshTokens.revokeAllForPrincipal(
-                                    principal.getId(), RevokedReason.USER_DISABLED, clock.instant()));
-                }))
+                            return ensureNotLastActiveAdmin(principal)
+                                    .chain(() -> changeStatus(actor, principal, PrincipalStatus.DISABLED,
+                                            AuditAction.USER_DISABLED, AuditDetails.login(principal.getLogin())))
+                                    .chain(() -> refreshTokens.revokeAllForPrincipal(
+                                            principal.getId(), RevokedReason.USER_DISABLED, clock.instant()));
+                        }))
                 .replaceWithVoid();
     }
 
@@ -171,22 +162,40 @@ public class PrincipalService {
         log.info("Enabling user id={}", userId);
 
         return Panache.withTransaction(() -> principals.findById(userId)
+                        .onItem().ifNull().failWith(() ->
+                                new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                        .chain(principal -> {
+                            if (principal.getStatus() == PrincipalStatus.ACTIVE) {
+                                log.debug("User id={} is already active", userId);
+                                return Uni.createFrom().voidItem();
+                            }
+
+                            return changeStatus(actor, principal, PrincipalStatus.ACTIVE,
+                                    AuditAction.USER_ENABLED, AuditDetails.login(principal.getLogin()));
+                        }))
+                .replaceWithVoid();
+    }
+
+    public Uni<Void> adminResetPassword(Actor actor, UUID userId, ResetPasswordRequest request) {
+        log.info("Reset password user id={}", userId);
+
+        return Panache.withSession(() -> principals.findById(userId))
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.USER_NOT_FOUND))
-                .chain(principal -> {
-                    if (principal.getStatus() == PrincipalStatus.ACTIVE) {
-                        log.debug("User id={} is already active", userId);
-                        return Uni.createFrom().voidItem();
-                    }
-
-                    return changeStatus(actor, principal, PrincipalStatus.ACTIVE,
-                            AuditAction.USER_ENABLED, AuditDetails.userEnabled(principal.getLogin()));
-                }))
+                .invoke(user -> validatePassword(user.getLogin(), request.newPassword()))
+                .chain(user -> hasher.hash(request.newPassword())
+                        .chain(hash -> Panache.withTransaction(() ->
+                                credentials.changeSecretHash(userId, hash)
+                                        .chain(() -> refreshTokens.revokeAllForPrincipal(
+                                                userId, RevokedReason.PASSWORD_CHANGED, clock.instant()))
+                                        .chain(() -> audits.recordUser(actor,
+                                                AuditAction.CREDENTIALS_CHANGED_AT, user,
+                                                AuditDetails.login(user.getLogin()))))))
                 .replaceWithVoid();
     }
 
     private Uni<Void> ensureNotLastActiveAdmin(Principal principal) {
-        return roles.lockByName(ADMIN_ROLE)
+        return roles.lockByName(Role.ADMIN_ROLE)
                 .chain(adminRole -> principalRoles
                         .existsByPrincipalIdAndRoleId(principal.getId(), adminRole.getId())
                         .chain(assigned -> {
@@ -210,15 +219,15 @@ public class PrincipalService {
     }
 
     private Uni<Void> revokeWithAdminGuard(Actor actor, Principal principal, Role role) {
-        if (ACCOUNT_ROLE.equals(role.getName())) {
+        if (Role.ACCOUNT_ROLE.equals(role.getName())) {
             return Uni.createFrom().failure(new KeyMasterException(ErrorCode.ROLE_NOT_REVOCABLE));
         }
 
-        if (!ADMIN_ROLE.equals(role.getName())) {
+        if (!Role.ADMIN_ROLE.equals(role.getName())) {
             return unlinkRole(actor, principal, role);
         }
 
-        return roles.lockByName(ADMIN_ROLE)
+        return roles.lockByName(Role.ADMIN_ROLE)
                 .chain(ignored -> principalRoles.existsByPrincipalIdAndRoleId(principal.getId(), role.getId()))
                 .chain(assigned -> {
                     if (!assigned) {
@@ -237,7 +246,7 @@ public class PrincipalService {
                         role.getName(), principal.getLogin(), deleted))
                 .chain(deleted -> deleted > 0
                         ? audits.recordUser(actor, AuditAction.ROLE_REVOKED, principal,
-                        AuditDetails.roleRevoked(role))
+                        AuditDetails.role(role))
                         : Uni.createFrom().voidItem());
     }
 
@@ -263,7 +272,7 @@ public class PrincipalService {
 
     private Uni<List<Role>> resolveRoles(List<String> requested) {
         List<String> names = new ArrayList<>();
-        names.add(ACCOUNT_ROLE);
+        names.add(Role.ACCOUNT_ROLE);
         if (requested != null) {
             names.addAll(requested);
         }
@@ -282,12 +291,21 @@ public class PrincipalService {
                         role.getName(), assigned ? "linked to" : "already linked to", principal.getLogin()))
                 .chain(assigned -> assigned
                         ? audits.recordUser(actor, AuditAction.ROLE_ASSIGNED, principal,
-                        AuditDetails.roleAssigned(role))
+                        AuditDetails.role(role))
                         : Uni.createFrom().voidItem())
                 .replaceWith(role);
     }
 
     private static List<String> roleNames(List<Role> roles) {
         return roles.stream().map(Role::getName).toList();
+    }
+
+    private static void validatePassword(String login, char[] password) {
+        List<PasswordViolation> violations = PasswordPolicy.validate(login, password);
+        if (!violations.isEmpty()) {
+            log.warn("Password policy violated for user '{}', violations={}", login, violations);
+            Secrets.wipe(password);
+            throw new PasswordPolicyException(violations);
+        }
     }
 }

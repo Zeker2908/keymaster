@@ -17,6 +17,9 @@ public class Role extends UuidV7Entity {
 
     public static final String ROLE_UQ = "role_name_uq";
 
+    public static final String ADMIN_ROLE = "admin";
+    public static final String ACCOUNT_ROLE = "account";
+
     @Column(nullable = false, unique = true, length = 64)
     private String name;
 

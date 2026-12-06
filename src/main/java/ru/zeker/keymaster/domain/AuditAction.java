@@ -10,7 +10,8 @@ public enum AuditAction {
     ROLE_CREATED("role.created"),
     ROLE_ASSIGNED("role.assigned"),
     ROLE_REVOKED("role.revoked"),
-    KEY_CREATED("key.created");
+    KEY_CREATED("key.created"),
+    CREDENTIALS_CHANGED_AT("credentials.changed_at");
 
     private final String code;
 

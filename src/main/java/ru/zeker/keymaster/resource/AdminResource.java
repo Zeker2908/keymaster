@@ -25,6 +25,7 @@ import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.NewRoleRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
+import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
 import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.service.PrincipalService;
@@ -40,8 +41,8 @@ import java.util.UUID;
 public class AdminResource {
 
     private final PrincipalService principals;
-    private final RequestContext context;
     private final RoleService roles;
+    private final RequestContext context;
 
     @POST
     @Path("/users")
@@ -114,6 +115,17 @@ public class AdminResource {
             @Pattern(regexp = Patterns.UUID, message = "must be a valid UUID")
             String id) {
         return principals.enable(context.actor(), UUID.fromString(id))
+                .replaceWith(Response.noContent().build());
+    }
+
+    @PUT
+    @Path("/users/{id}/password")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Uni<Response> resetPassword(@PathParam("id")
+                                       @Pattern(regexp = Patterns.UUID, message = "must be a valid UUID")
+                                       String id,
+                                       @Valid ResetPasswordRequest request) {
+        return principals.adminResetPassword(context.actor(), UUID.fromString(id), request)
                 .replaceWith(Response.noContent().build());
     }
 

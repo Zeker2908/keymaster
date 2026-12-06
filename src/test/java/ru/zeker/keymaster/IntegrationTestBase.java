@@ -183,6 +183,16 @@ public abstract class IntegrationTestBase {
     }
 
     /**
+     * Считает колонку {@code c} первой строки результата с несколькими параметрами.
+     */
+    protected long count(String sql, Object... parameters) {
+        return pool.preparedQuery(sql)
+                .execute(Tuple.from(List.of(parameters)))
+                .map(rows -> rows.iterator().next().getLong("c"))
+                .await().atMost(TIMEOUT);
+    }
+
+    /**
      * Считает колонку {@code c} первой строки результата запроса без параметров.
      */
     protected long count(String sql) {

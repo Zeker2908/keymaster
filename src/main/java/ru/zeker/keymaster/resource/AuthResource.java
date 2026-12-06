@@ -33,7 +33,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class AuthResource {
 
-    private final AuthService sessions;
+    private final AuthService auth;
     private final CookieService cookies;
     private final RequestContext context;
 
@@ -41,7 +41,7 @@ public class AuthResource {
     @Path("/login")
     @Consumes(MediaType.APPLICATION_JSON)
     public Uni<Response> login(@Valid LoginRequest request) {
-        return sessions.login(context.actor(), request)
+        return auth.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(tokenResponse)
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
@@ -51,7 +51,7 @@ public class AuthResource {
     @Path("/web/login")
     @Consumes(MediaType.APPLICATION_JSON)
     public Uni<Response> loginWeb(@Valid LoginRequest request) {
-        return sessions.login(context.actor(), request)
+        return auth.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(WebTokenResponse.of(tokenResponse))
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.refreshToken(tokenResponse.refreshToken()))
@@ -76,7 +76,7 @@ public class AuthResource {
     @Path("/refresh")
     @Consumes(MediaType.APPLICATION_JSON)
     public Uni<Response> refresh(RefreshRequest request) {
-        return sessions.refresh(request.refreshToken())
+        return auth.refresh(request.refreshToken())
                 .map(tokenResponse -> Response.ok(tokenResponse)
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
@@ -86,7 +86,7 @@ public class AuthResource {
     @Path("/web/refresh")
     public Uni<Response> refreshWeb(@Context HttpHeaders headers) {
         return cookies.refreshToken(headers)
-                .map(sessions::refresh)
+                .map(auth::refresh)
                 .orElseGet(() -> Uni.createFrom().failure(
                         new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN)))
                 .map(tokenResponse -> Response.ok(WebTokenResponse.of(tokenResponse))
@@ -102,7 +102,7 @@ public class AuthResource {
         return Optional.ofNullable(request)
                 .map(RefreshRequest::refreshToken)
                 .filter(StringUtils::isNotBlank)
-                .map(sessions::logout)
+                .map(auth::logout)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
@@ -113,7 +113,7 @@ public class AuthResource {
     @Path("/web/logout")
     public Uni<Response> logout(@Context HttpHeaders headers) {
         return cookies.refreshToken(headers)
-                .map(sessions::logout)
+                .map(auth::logout)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
@@ -128,7 +128,7 @@ public class AuthResource {
         return Optional.ofNullable(request)
                 .map(RefreshRequest::refreshToken)
                 .filter(StringUtils::isNotBlank)
-                .map(sessions::logoutAll)
+                .map(auth::logoutAll)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
@@ -139,7 +139,7 @@ public class AuthResource {
     @Path("/web/logout/all")
     public Uni<Response> logoutAll(@Context HttpHeaders headers) {
         return cookies.refreshToken(headers)
-                .map(sessions::logoutAll)
+                .map(auth::logoutAll)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
