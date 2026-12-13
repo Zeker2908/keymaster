@@ -19,11 +19,13 @@ import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.LoginRequest;
 import ru.zeker.keymaster.dto.request.RefreshRequest;
+import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
 import ru.zeker.keymaster.dto.response.WebTokenResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.service.AuthService;
 import ru.zeker.keymaster.service.CookieService;
+import ru.zeker.keymaster.service.PrincipalService;
 
 import java.util.Optional;
 
@@ -35,6 +37,7 @@ public class AuthResource {
 
     private final AuthService auth;
     private final CookieService cookies;
+    private final PrincipalService principals;
     private final RequestContext context;
 
     @POST
@@ -144,6 +147,16 @@ public class AuthResource {
                 .replaceWith(Response.noContent()
                         .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.clearRefreshToken())
+                        .build());
+    }
+
+    @POST
+    @Path("/password")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Uni<Response> resetPassword(@Valid ResetPasswordRequest request) {
+        return principals.resetPassword(context.actor(), request)
+                .replaceWith(Response.noContent()
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 

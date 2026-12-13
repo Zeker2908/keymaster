@@ -182,15 +182,54 @@ public class PrincipalService {
         return Panache.withSession(() -> principals.findById(userId))
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.USER_NOT_FOUND))
-                .invoke(user -> validatePassword(user.getLogin(), request.newPassword()))
-                .chain(user -> hasher.hash(request.newPassword())
-                        .chain(hash -> Panache.withTransaction(() ->
-                                credentials.changeSecretHash(userId, hash)
-                                        .chain(() -> refreshTokens.revokeAllForPrincipal(
-                                                userId, RevokedReason.PASSWORD_CHANGED, clock.instant()))
-                                        .chain(() -> audits.recordUser(actor,
-                                                AuditAction.CREDENTIALS_CHANGED_AT, user,
-                                                AuditDetails.login(user.getLogin()))))))
+                .chain(user -> changePassword(actor, user, request));
+    }
+
+    public Uni<Void> resetPassword(Actor actor, ResetPasswordRequest request) {
+        UUID userId = actor.userId();
+
+        if (userId == null) {
+            log.warn("Password reset denied: missing user identity");
+            return Uni.createFrom().failure(
+                    new KeyMasterException(ErrorCode.UNAUTHORIZED, "Missing or invalid user identity"));
+        }
+
+        log.info("Reset own password user id={}", userId);
+
+        return Panache.withSession(() -> principals.findSubjectById(userId)
+                .onItem().ifNull().failWith(() -> {
+                    Secrets.wipe(request.oldPassword());
+                    return new KeyMasterException(ErrorCode.UNAUTHORIZED, "Missing or invalid user identity");
+                })
+                .chain(subject -> hasher.verify(subject.secretHash(), request.oldPassword())
+                        .chain(valid -> {
+                            if (!valid) {
+                                Secrets.wipe(request.newPassword());
+                                log.warn("Password reset denied: invalid current password, userId={}", userId);
+                                return Uni.createFrom().failure(new KeyMasterException(
+                                        ErrorCode.INVALID_CREDENTIALS, "Invalid current password"));
+                            }
+                            return principals.findById(userId)
+                                    .onItem().ifNull().failWith(() -> {
+                                        Secrets.wipe(request.newPassword());
+                                        return new KeyMasterException(ErrorCode.UNAUTHORIZED,
+                                                "Missing or invalid user identity");
+                                    });
+                        })
+                        .chain(user -> changePassword(actor, user, request))));
+    }
+
+    private Uni<Void> changePassword(Actor actor, Principal user, ResetPasswordRequest request) {
+        validatePassword(user.getLogin(), request.newPassword());
+
+        return hasher.hash(request.newPassword())
+                .chain(hash -> Panache.withTransaction(() ->
+                        credentials.changeSecretHash(user.getId(), hash)
+                                .chain(() -> refreshTokens.revokeAllForPrincipal(
+                                        user.getId(), RevokedReason.PASSWORD_CHANGED, clock.instant()))
+                                .chain(() -> audits.recordUser(actor,
+                                        AuditAction.CREDENTIALS_CHANGED_AT, user,
+                                        AuditDetails.login(user.getLogin())))))
                 .replaceWithVoid();
     }
 
