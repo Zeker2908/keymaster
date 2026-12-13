@@ -27,10 +27,10 @@ CREATE TABLE role (
 );
 
 INSERT INTO role (name, description)
-VALUES ('admin', 'Full administrative access to keymaster');
+VALUES ('admin', 'Полный административный доступ к системе');
 
 INSERT INTO role (name, description)
-VALUES ('account', 'Self-service access to own account. Assigned to every user automatically; cannot be revoked.');
+VALUES ('account', 'Доступ к собственному аккаунту. Назначается каждому пользователю автоматически; отозвать нельзя.');
 
 CREATE TABLE principal_role (
     principal_id uuid        NOT NULL REFERENCES principal (id) ON DELETE CASCADE,
