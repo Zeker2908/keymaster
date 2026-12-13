@@ -9,6 +9,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
@@ -21,8 +22,11 @@ import java.util.UUID;
 @Getter
 @Setter
 @Entity
-@Table(name = "refresh_token")
+@Table(name = "refresh_token",
+        uniqueConstraints = @UniqueConstraint(name = RefreshToken.HASH_UQ, columnNames = "token_hash"))
 public class RefreshToken extends UuidV7Entity {
+
+    public static final String HASH_UQ = "refresh_token_hash_uq";
 
     @Column(name = "session_id", nullable = false, updatable = false)
     private UUID sessionId;
@@ -32,7 +36,7 @@ public class RefreshToken extends UuidV7Entity {
     private Principal principal;
 
     @Size(min = 32, max = 32)
-    @Column(name = "token_hash", nullable = false, updatable = false, unique = true)
+    @Column(name = "token_hash", nullable = false, updatable = false)
     private byte[] tokenHash;
 
     @Embedded

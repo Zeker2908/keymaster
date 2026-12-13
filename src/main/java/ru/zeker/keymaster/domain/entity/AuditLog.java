@@ -1,6 +1,7 @@
 package ru.zeker.keymaster.domain.entity;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -49,9 +50,10 @@ public class AuditLog extends AbstractEntity {
     @Column(name = "target_id", nullable = false)
     private String targetId;
 
+    @Builder.Default
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false)
-    private JsonNode details;
+    private JsonNode details = JsonNodeFactory.instance.objectNode();
 
     @Column(name = "request_id")
     private String requestId;

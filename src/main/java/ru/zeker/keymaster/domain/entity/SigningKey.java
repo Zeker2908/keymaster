@@ -33,6 +33,7 @@ public class SigningKey extends AbstractEntity {
     public static final String KEY_SCHEDULE_EXCL = "signing_key_single_signer";
 
     @Id
+    @Size(min = 43, max = 43)
     @Column(nullable = false, updatable = false)
     private String kid;
 

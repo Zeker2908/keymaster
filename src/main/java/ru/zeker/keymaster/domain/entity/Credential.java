@@ -26,7 +26,7 @@ public class Credential extends AbstractEntity {
 
     @MapsId
     @OneToOne(optional = false)
-    @JoinColumn(name = "principal_id")
+    @JoinColumn(name = "principal_id", nullable = false)
     private Principal principal;
 
     @Column(name = "secret_hash", nullable = false)

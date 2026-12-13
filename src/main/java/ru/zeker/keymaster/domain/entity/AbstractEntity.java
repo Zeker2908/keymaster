@@ -2,14 +2,10 @@ package ru.zeker.keymaster.domain.entity;
 
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase;
 import jakarta.persistence.MappedSuperclass;
-import lombok.Getter;
-import lombok.Setter;
 import org.hibernate.proxy.HibernateProxy;
 
 import java.util.Objects;
 
-@Getter
-@Setter
 @MappedSuperclass
 public abstract class AbstractEntity extends PanacheEntityBase {
 
