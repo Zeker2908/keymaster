@@ -10,7 +10,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 import ru.zeker.keymaster.domain.RevokedReason;
@@ -35,7 +34,6 @@ public class RefreshToken extends UuidV7Entity {
     @JoinColumn(name = "principal_id", nullable = false)
     private Principal principal;
 
-    @Size(min = 32, max = 32)
     @Column(name = "token_hash", nullable = false, updatable = false)
     private byte[] tokenHash;
 

@@ -7,12 +7,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
-import ru.zeker.keymaster.domain.Patterns;
 
 import java.time.Instant;
 
@@ -30,12 +27,9 @@ public class RoleRule extends UuidV7Entity {
     @JoinColumn(name = "role_id", nullable = false)
     private Role role;
 
-    @Pattern(regexp = Patterns.RULE_METHOD)
     @Column(nullable = false)
     private String method;
 
-    @Size(max = 256)
-    @Pattern(regexp = Patterns.RULE_PATH)
     @Column(nullable = false)
     private String path;
 

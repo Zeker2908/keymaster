@@ -6,13 +6,10 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
-import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.PrincipalStatus;
 
@@ -31,8 +28,6 @@ public class Principal extends UuidV4Entity {
     @Column(nullable = false)
     private PrincipalKind kind;
 
-    @Size(min = 3, max = 32)
-    @Pattern(regexp = Patterns.LOGIN)
     @Column(nullable = false, length = 32)
     private String login;
 
