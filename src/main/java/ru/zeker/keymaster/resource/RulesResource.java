@@ -4,6 +4,7 @@ package ru.zeker.keymaster.resource;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.HttpHeaders;
@@ -47,11 +48,21 @@ public class RulesResource {
             responseCode = "503",
             description = "Сохранённый набор правил невалиден"
     )
-    public Uni<Response> rules() {
+    public Uni<Response> rules(
+            @HeaderParam(HttpHeaders.IF_NONE_MATCH) String ifNoneMatch
+    ) {
         return rules.snapshot()
-                .map(snapshot -> Response.ok(snapshot.document())
-                        .header(HttpHeaders.ETAG, ETAG_FORMAT.formatted(snapshot.version()))
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
-                        .build());
+                .map(snapshot -> {
+                    String etag = ETAG_FORMAT.formatted(snapshot.version());
+
+                    Response.ResponseBuilder response = etag.equals(ifNoneMatch)
+                            ? Response.notModified()
+                            : Response.ok(snapshot.document());
+
+                    return response
+                            .header(HttpHeaders.ETAG, etag)
+                            .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                            .build();
+                });
     }
 }
