@@ -1,0 +1,40 @@
+# Override для нагрузочных тестов.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d keymaster
+#   docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile loadtest \
+#     run --rm k6 run /scripts/session.js
+#
+# После прогона вернуть обычные лимиты:
+#   docker compose up -d keymaster
+
+services:
+  keymaster:
+    environment:
+      # Стенд нагружается с одного IP и одним админом: штатные лимиты входа
+      # (30/мин на IP, 50/15 мин на логин, 5/5 мин на пару) дадут 429.
+      AUTH_LOGIN_IP_LIMIT_ENABLED: "false"
+      AUTH_LOGIN_LOGIN_LIMIT_MAX_ATTEMPTS: "100000"
+      AUTH_LOGIN_PAIR_LIMIT_MAX_ATTEMPTS: "100000"
+      # Каждая итерация — новая сессия; штатных 20 мало.
+      MAX_SESSIONS: "1000"
+
+  k6:
+    image: grafana/k6:1.8.3
+    profiles: ["loadtest"]
+    depends_on:
+      gatekeeper:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://gatekeeper:8080
+      ADMIN_LOGIN: ${BOOTSTRAP_ADMIN_LOGIN:-admin}
+      ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe-Stand-2026!}
+      VUS: ${VUS:-10}
+      DURATION: ${DURATION:-2m}
+      RAMP: ${RAMP:-20s}
+      SEED_USERS: ${SEED_USERS:-20}
+      THINK_MIN: ${THINK_MIN:-1}
+      THINK_MAX: ${THINK_MAX:-3}
+    volumes:
+      - ./loadtest/k6:/scripts:ro
+    entrypoint: ["k6"]
+    command: ["run", "/scripts/session.js"]
