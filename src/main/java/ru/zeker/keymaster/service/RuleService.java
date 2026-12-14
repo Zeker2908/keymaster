@@ -20,16 +20,16 @@ import ru.zeker.keymaster.domain.rules.RoleRules;
 import ru.zeker.keymaster.domain.rules.RuleEndpoint;
 import ru.zeker.keymaster.domain.rules.RuleMethod;
 import ru.zeker.keymaster.domain.rules.RulePatternException;
+import ru.zeker.keymaster.domain.rules.RuleRow;
 import ru.zeker.keymaster.domain.rules.RuleSet;
 import ru.zeker.keymaster.domain.rules.RuleViolation;
 import ru.zeker.keymaster.domain.rules.RulesValidator;
 import ru.zeker.keymaster.dto.request.NewRuleRequest;
-import ru.zeker.keymaster.dto.response.GatewayRule;
 import ru.zeker.keymaster.dto.response.RuleResponse;
-import ru.zeker.keymaster.dto.response.RulesDocument;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.dto.ErrorDetail;
+import ru.zeker.keymaster.mapper.RuleMapper;
 import ru.zeker.keymaster.repository.PublicRuleRepository;
 import ru.zeker.keymaster.repository.RoleRepository;
 import ru.zeker.keymaster.repository.RoleRuleRepository;
@@ -50,6 +50,7 @@ public class RuleService {
     private static final String ROLE_RULE_TARGET = "roleRule";
     private static final String PUBLIC_RULE_TARGET = "publicRule";
 
+    private final RuleMapper mapper;
     private final RoleRepository roles;
     private final RoleRuleRepository roleRules;
     private final PublicRuleRepository publicRules;
@@ -57,16 +58,34 @@ public class RuleService {
     private final AuditService audits;
     private final RulesConfig config;
 
+    void warnBroadPublicRulesAtStartup(@Observes StartupEvent event) throws Throwable {
+        try {
+            List<PublicRule> stored = VertxContextSupport.subscribeAndAwait(
+                    () -> Panache.withSession(publicRules::findAllOrdered)
+                            .ifNoItem()
+                            .after(Consts.SECONDS_30)
+                            .fail());
+
+            stored.stream()
+                    .map(rule -> storedEndpoint(rule.getMethod(), rule.getPath()))
+                    .filter(RuleService::isBroad)
+                    .forEach(rule -> log.warn("Broad public rule is configured: {} {}",
+                            rule.method().value(), rule.path().value()));
+        } catch (Exception e) {
+            log.warn("Could not check broad public rules at startup: {}", e.toString());
+        }
+    }
+
     public Uni<List<RuleResponse>> listRoleRules(String roleName) {
         return Panache.withSession(() -> roles.findByName(roleName)
                 .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
                 .chain(role -> roleRules.findByRoleId(role.getId()))
-                .map(rules -> rules.stream().map(RuleService::toResponse).toList()));
+                .map(rules -> rules.stream().map(mapper::toResponse).toList()));
     }
 
     public Uni<List<RuleResponse>> listPublicRules() {
         return Panache.withSession(() -> publicRules.findAllOrdered()
-                .map(rules -> rules.stream().map(RuleService::toResponse).toList()));
+                .map(rules -> rules.stream().map(mapper::toResponse).toList()));
     }
 
     public Uni<RuleResponse> addRoleRule(Actor actor, String roleName, NewRuleRequest request) {
@@ -82,7 +101,7 @@ public class RuleService {
 
                     return loadRuleSet()
                             .chain(current -> {
-                                ensureWritable(withRoleRule(current, roleName, endpoint));
+                                ensureWritable(current.addRoleRule(roleName, endpoint));
                                 return persistRoleRule(actor, role, roleName, endpoint);
                             });
                 }));
@@ -107,7 +126,7 @@ public class RuleService {
                                         RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
                                         return loadRuleSet()
                                                 .chain(current -> {
-                                                    ensureWritable(withoutRoleRule(current, roleName, endpoint));
+                                                    ensureWritable(current.removeRoleRule(roleName, endpoint));
                                                     return roleRules.removeByIdAndRoleId(ruleId, role.getId())
                                                             .chain(deleted -> deleted == 0
                                                                     ? fail(ErrorCode.RULE_NOT_FOUND)
@@ -130,7 +149,7 @@ public class RuleService {
         return Panache.withTransaction(() -> lockState()
                 .chain(this::loadRuleSet)
                 .chain(current -> {
-                    ensureWritable(withPublicRule(current, endpoint));
+                    ensureWritable(current.addPublicRule(endpoint));
                     return persistPublicRule(actor, endpoint);
                 }));
     }
@@ -147,7 +166,7 @@ public class RuleService {
                             RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
                             return loadRuleSet()
                                     .chain(current -> {
-                                        ensureWritable(withoutPublicRule(current, endpoint));
+                                        ensureWritable(current.removePublicRule(endpoint));
                                         return publicRules.removeById(ruleId)
                                                 .chain(deleted -> deleted == 0
                                                         ? fail(ErrorCode.RULE_NOT_FOUND)
@@ -162,52 +181,23 @@ public class RuleService {
                 .replaceWithVoid();
     }
 
-    /**
-     * Согласованный снимок для GET /rules. Валидация обязательна: гейтвей
-     * отвергает весь набор при любой ошибке, поэтому не отдаём заведомо
-     * нерабочий документ.
-     */
     public Uni<RulesSnapshot> snapshot() {
         return Panache.withSession(() -> rulesState.snapshot()
                 .map(this::toLoadedRules)
                 .invoke(loaded -> ensureReadable(loaded.rules()))
-                .map(loaded -> new RulesSnapshot(toDocument(loaded.rules()), loaded.version())));
+                .map(loaded -> new RulesSnapshot(
+                        mapper.toDocument(loaded.rules().roles(), loaded.rules().publicRules()),
+                        loaded.version()
+                )));
     }
 
-    void warnBroadPublicRulesAtStartup(@Observes StartupEvent event) throws Throwable {
-        try {
-            List<PublicRule> stored = VertxContextSupport.subscribeAndAwait(
-                    () -> Panache.withSession(publicRules::findAllOrdered)
-                            .ifNoItem()
-                            .after(Consts.SECONDS_30)
-                            .fail());
-
-            stored.stream()
-                    .map(rule -> storedEndpoint(rule.getMethod(), rule.getPath()))
-                    .filter(RuleService::isBroad)
-                    .forEach(rule -> log.warn("Broad public rule is configured: {} {}",
-                            rule.method().value(), rule.path().value()));
-        } catch (Exception e) {
-            log.warn("Could not check broad public rules at startup: {}", e.toString());
-        }
-    }
-
-    private Uni<RuleResponse> persistRoleRule(
-            Actor actor,
-            Role role,
-            String roleName,
-            RuleEndpoint endpoint
-    ) {
-        RoleRule rule = new RoleRule();
-        rule.setRole(role);
-        rule.setMethod(endpoint.method().value());
-        rule.setPath(endpoint.path().value());
-        rule.setSystem(false);
+    private Uni<RuleResponse> persistRoleRule(Actor actor, Role role, String roleName, RuleEndpoint endpoint) {
+        RoleRule rule = mapper.toEntity(role, endpoint);
 
         boolean adminPath = isOnAdminPath(endpoint);
         if (adminPath) {
-            log.warn("Role '{}' is granted admin-path rule {} {}", roleName,
-                    endpoint.method().value(), endpoint.path().value());
+            log.warn("Role '{}' is granted admin-path rule {} {}",
+                    roleName, endpoint.method().value(), endpoint.path().value());
         }
 
         return roleRules.create(rule)
@@ -217,16 +207,13 @@ public class RuleService {
                                 ROLE_RULE_TARGET,
                                 created.getId().toString(),
                                 AuditDetails.roleRule(roleName, endpoint, adminPath))
-                        .replaceWith(toResponse(created)))
+                        .replaceWith(mapper.toResponse(created)))
                 .invoke(created -> log.info("Rule {} {} added to role '{}'",
                         created.method(), created.path(), roleName));
     }
 
     private Uni<RuleResponse> persistPublicRule(Actor actor, RuleEndpoint endpoint) {
-        PublicRule rule = new PublicRule();
-        rule.setMethod(endpoint.method().value());
-        rule.setPath(endpoint.path().value());
-        rule.setSystem(false);
+        PublicRule rule = mapper.toEntity(endpoint);
 
         boolean broad = isBroad(endpoint);
         if (broad) {
@@ -241,7 +228,7 @@ public class RuleService {
                                 PUBLIC_RULE_TARGET,
                                 created.getId().toString(),
                                 AuditDetails.publicRule(endpoint, broad))
-                        .replaceWith(toResponse(created)))
+                        .replaceWith(mapper.toResponse(created)))
                 .invoke(created -> log.info("Public rule {} {} added",
                         created.method(), created.path()));
     }
@@ -263,75 +250,61 @@ public class RuleService {
                         .map(publicRows -> toRuleSet(roleRows, publicRows)));
     }
 
+    private static RuleSet toRuleSet(
+            Map<String, List<RuleEndpoint>> byRole,
+            List<RuleEndpoint> publicEndpoints
+    ) {
+        List<RoleRules> roles = byRole.entrySet().stream()
+                .map(entry -> new RoleRules(entry.getKey(), entry.getValue()))
+                .toList();
+
+        return new RuleSet(roles, publicEndpoints);
+    }
+
     private RuleSet toRuleSet(List<RoleRule> roleRows, List<PublicRule> publicRows) {
         Map<String, List<RuleEndpoint>> byRole = new LinkedHashMap<>();
+
         for (RoleRule row : roleRows) {
             byRole.computeIfAbsent(row.getRole().getName(), ignored -> new ArrayList<>())
                     .add(storedEndpoint(row.getMethod(), row.getPath()));
         }
 
-        List<RoleRules> roleRules = byRole.entrySet().stream()
-                .map(entry -> new RoleRules(entry.getKey(), entry.getValue()))
-                .toList();
-
         List<RuleEndpoint> publicEndpoints = publicRows.stream()
                 .map(row -> storedEndpoint(row.getMethod(), row.getPath()))
                 .toList();
 
-        return new RuleSet(roleRules, publicEndpoints);
+        return toRuleSet(byRole, publicEndpoints);
     }
 
-    private LoadedRules toLoadedRules(List<Object[]> rows) {
+    private LoadedRules toLoadedRules(List<RuleRow> rows) {
         if (rows.isEmpty()) {
             log.error("Rules state row is missing");
             throw new KeyMasterException(ErrorCode.RULES_UNAVAILABLE);
         }
 
-        long version = ((Number) rows.getFirst()[0]).longValue();
+        long version = rows.getFirst().version();
         Map<String, List<RuleEndpoint>> byRole = new LinkedHashMap<>();
         List<RuleEndpoint> publicEndpoints = new ArrayList<>();
 
-        for (Object[] row : rows) {
-            String kind = (String) row[1];
-            if (kind == null) {
+        for (RuleRow row : rows) {
+            if (row.kind() == null) {
                 continue;
             }
 
-            RuleEndpoint endpoint = storedEndpoint((String) row[3], (String) row[4]);
-            if ("role".equals(kind)) {
-                byRole.computeIfAbsent((String) row[2], ignored -> new ArrayList<>()).add(endpoint);
-            } else if ("public".equals(kind)) {
-                publicEndpoints.add(endpoint);
-            } else {
-                log.error("Unknown rule row kind '{}' in rules snapshot", kind);
-                throw new KeyMasterException(ErrorCode.RULES_UNAVAILABLE);
+            RuleEndpoint endpoint = storedEndpoint(row.method(), row.path());
+
+            switch (row.kind()) {
+                case "role" -> byRole.computeIfAbsent(row.roleName(), ignored -> new ArrayList<>())
+                        .add(endpoint);
+                case "public" -> publicEndpoints.add(endpoint);
+                default -> {
+                    log.error("Unknown rule row kind '{}' in rules snapshot", row.kind());
+                    throw new KeyMasterException(ErrorCode.RULES_UNAVAILABLE);
+                }
             }
         }
 
-        List<RoleRules> roleRules = byRole.entrySet().stream()
-                .map(entry -> new RoleRules(entry.getKey(), entry.getValue()))
-                .toList();
-
-        return new LoadedRules(new RuleSet(roleRules, publicEndpoints), version);
-    }
-
-    private static RulesDocument toDocument(RuleSet ruleSet) {
-        Map<String, List<GatewayRule>> roles = new LinkedHashMap<>();
-        for (RoleRules role : ruleSet.roles()) {
-            roles.put(role.role(), role.rules().stream()
-                    .map(RuleService::toGatewayRule)
-                    .toList());
-        }
-
-        List<GatewayRule> publicRules = ruleSet.publicRules().stream()
-                .map(RuleService::toGatewayRule)
-                .toList();
-
-        return new RulesDocument(publicRules, roles);
-    }
-
-    private static GatewayRule toGatewayRule(RuleEndpoint endpoint) {
-        return new GatewayRule(endpoint.method().value(), endpoint.path().value());
+        return new LoadedRules(toRuleSet(byRole, publicEndpoints), version);
     }
 
     private RuleEndpoint parseInput(NewRuleRequest request) {
@@ -417,67 +390,6 @@ public class RuleService {
                 .orElse(null);
     }
 
-    private static RuleSet withRoleRule(RuleSet ruleSet, String roleName, RuleEndpoint endpoint) {
-        List<RoleRules> roles = new ArrayList<>(ruleSet.roles().size() + 1);
-        boolean replaced = false;
-
-        for (RoleRules role : ruleSet.roles()) {
-            if (!role.role().equals(roleName)) {
-                roles.add(role);
-                continue;
-            }
-
-            List<RuleEndpoint> updated = new ArrayList<>(role.rules());
-            updated.add(endpoint);
-            roles.add(new RoleRules(roleName, updated));
-            replaced = true;
-        }
-
-        if (!replaced) {
-            roles.add(new RoleRules(roleName, List.of(endpoint)));
-        }
-
-        return new RuleSet(roles, ruleSet.publicRules());
-    }
-
-    private static RuleSet withoutRoleRule(RuleSet ruleSet, String roleName, RuleEndpoint endpoint) {
-        List<RoleRules> roles = new ArrayList<>(ruleSet.roles().size());
-
-        for (RoleRules role : ruleSet.roles()) {
-            if (!role.role().equals(roleName)) {
-                roles.add(role);
-                continue;
-            }
-
-            List<RuleEndpoint> remaining = role.rules().stream()
-                    .filter(rule -> !sameEndpoint(rule, endpoint))
-                    .toList();
-            if (!remaining.isEmpty()) {
-                roles.add(new RoleRules(roleName, remaining));
-            }
-        }
-
-        return new RuleSet(roles, ruleSet.publicRules());
-    }
-
-    private static RuleSet withPublicRule(RuleSet ruleSet, RuleEndpoint endpoint) {
-        List<RuleEndpoint> publicRules = new ArrayList<>(ruleSet.publicRules());
-        publicRules.add(endpoint);
-        return new RuleSet(ruleSet.roles(), publicRules);
-    }
-
-    private static RuleSet withoutPublicRule(RuleSet ruleSet, RuleEndpoint endpoint) {
-        List<RuleEndpoint> publicRules = ruleSet.publicRules().stream()
-                .filter(rule -> !sameEndpoint(rule, endpoint))
-                .toList();
-        return new RuleSet(ruleSet.roles(), publicRules);
-    }
-
-    private static boolean sameEndpoint(RuleEndpoint left, RuleEndpoint right) {
-        return left.method().value().equals(right.method().value())
-                && left.path().value().equals(right.path().value());
-    }
-
     private boolean isOnAdminPath(RuleEndpoint endpoint) {
         return config.policy().protectedAdminPrefixes().stream()
                 .anyMatch(prefix -> endpoint.path().canMatchUnder(prefix));
@@ -497,14 +409,6 @@ public class RuleService {
 
     private static <T> Uni<T> fail(ErrorCode code) {
         return Uni.createFrom().failure(new KeyMasterException(code));
-    }
-
-    private static RuleResponse toResponse(RoleRule rule) {
-        return new RuleResponse(rule.getId(), rule.getMethod(), rule.getPath(), rule.isSystem());
-    }
-
-    private static RuleResponse toResponse(PublicRule rule) {
-        return new RuleResponse(rule.getId(), rule.getMethod(), rule.getPath(), rule.isSystem());
     }
 
     private record LoadedRules(RuleSet rules, long version) {

@@ -5,6 +5,7 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import ru.zeker.keymaster.domain.entity.RulesState;
+import ru.zeker.keymaster.domain.rules.RuleRow;
 
 import java.util.List;
 
@@ -50,13 +51,26 @@ public class RulesStateRepository implements PanacheRepositoryBase<RulesState, S
                         .getSingleResultOrNull());
     }
 
-    /**
-     * Один SQL-оператор: версия и все правила в согласованном снимке.
-     * При отсутствии правил возвращается одна строка с версией и NULL-полями правила.
-     */
-    public Uni<List<Object[]>> snapshot() {
+    public Uni<List<RuleRow>> snapshot() {
         return getSession()
                 .chain(session -> session.createNativeQuery(SNAPSHOT_SQL, Object[].class)
-                        .getResultList());
+                        .getResultList()
+                        .map(rows -> rows.stream()
+                                .map(RulesStateRepository::toRuleRow)
+                                .toList()));
+    }
+
+    private static RuleRow toRuleRow(Object[] row) {
+        if (row.length != 5) {
+            throw new IllegalStateException("Unexpected rules snapshot projection");
+        }
+
+        return new RuleRow(
+                ((Number) row[0]).longValue(),
+                (String) row[1],
+                (String) row[2],
+                (String) row[3],
+                (String) row[4]
+        );
     }
 }

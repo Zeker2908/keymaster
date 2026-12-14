@@ -148,9 +148,6 @@ public final class PathPattern {
         return value;
     }
 
-    /**
-     * Длина шаблона в символах, как {@code char_length()} в PostgreSQL.
-     */
     public int length() {
         return value.codePointCount(0, value.length());
     }

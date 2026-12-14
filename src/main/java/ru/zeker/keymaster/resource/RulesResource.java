@@ -18,10 +18,6 @@ import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.dto.response.RulesDocument;
 import ru.zeker.keymaster.service.RuleService;
 
-/**
- * Внутренний эндпоинт для гейтвея (ADR-011): без аутентификации, вне
- * {@code /admin}, не покрыт ни одним правилом роли или публичным правилом.
- */
 @Path("/v1/rules")
 @ApplicationScoped
 @RequiredArgsConstructor
