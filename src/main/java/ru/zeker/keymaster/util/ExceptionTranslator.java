@@ -2,7 +2,9 @@ package ru.zeker.keymaster.util;
 
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.domain.entity.Principal;
+import ru.zeker.keymaster.domain.entity.PublicRule;
 import ru.zeker.keymaster.domain.entity.Role;
+import ru.zeker.keymaster.domain.entity.RoleRule;
 import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -16,7 +18,9 @@ public final class ExceptionTranslator {
     private static final Map<String, ErrorCode> ERROR_CODE_MAP = Map.of(
             Principal.LOGIN_UQ, ErrorCode.LOGIN_ALREADY_EXISTS,
             Role.ROLE_UQ, ErrorCode.ROLE_ALREADY_EXISTS,
-            SigningKey.KEY_SCHEDULE_EXCL, ErrorCode.KEY_SCHEDULE_CONFLICT
+            SigningKey.KEY_SCHEDULE_EXCL, ErrorCode.KEY_SCHEDULE_CONFLICT,
+            RoleRule.ROLE_RULE_UQ, ErrorCode.RULE_ALREADY_EXISTS,
+            PublicRule.PUBLIC_RULE_UQ, ErrorCode.RULE_ALREADY_EXISTS
     );
 
     private ExceptionTranslator() {

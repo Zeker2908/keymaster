@@ -10,6 +10,10 @@ public enum AuditAction {
     ROLE_CREATED("role.created"),
     ROLE_ASSIGNED("role.assigned"),
     ROLE_REVOKED("role.revoked"),
+    ROLE_RULE_ADDED("role_rule.added"),
+    ROLE_RULE_REMOVED("role_rule.removed"),
+    PUBLIC_RULE_ADDED("public_rule.added"),
+    PUBLIC_RULE_REMOVED("public_rule.removed"),
     KEY_CREATED("key.created"),
     CREDENTIALS_CHANGED_AT("credentials.changed_at");
 

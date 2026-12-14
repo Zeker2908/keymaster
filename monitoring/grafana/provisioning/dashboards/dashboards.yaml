@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: keymaster
+    orgId: 1
+    folder: Keymaster
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 15
+    options:
+      path: /var/lib/grafana/dashboards

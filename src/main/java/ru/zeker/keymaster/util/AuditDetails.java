@@ -3,6 +3,7 @@ package ru.zeker.keymaster.util;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.domain.key.KeyTimeline;
+import ru.zeker.keymaster.domain.rules.RuleEndpoint;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -27,6 +28,23 @@ public final class AuditDetails {
 
     public static Map<String, Object> role(Role role) {
         return Map.of("role", role.getName());
+    }
+
+    public static Map<String, Object> roleRule(String roleName, RuleEndpoint rule, boolean adminPath) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("role", roleName);
+        details.put("method", rule.method().value());
+        details.put("path", rule.path().value());
+        details.put("adminPath", adminPath);
+        return details;
+    }
+
+    public static Map<String, Object> publicRule(RuleEndpoint rule, boolean broad) {
+        return Map.of(
+                "method", rule.method().value(),
+                "path", rule.path().value(),
+                "broad", broad
+        );
     }
 
     public static Map<String, Object> keyCreated(SigningKey key) {
