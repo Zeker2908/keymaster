@@ -51,7 +51,7 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .header("ETag", matchesPattern("\"\\d+\""))
                 .body("$", hasKey("public"))
                 .body("$", hasKey("rules"))
-                .body("public.size()", equalTo(8))
+                .body("public.size()", equalTo(9))
                 .body("rules.admin[0].method", equalTo("*"))
                 .body("rules.admin[0].path", equalTo(ADMIN_RULES))
                 .body("rules.account[0].method", equalTo("POST"))

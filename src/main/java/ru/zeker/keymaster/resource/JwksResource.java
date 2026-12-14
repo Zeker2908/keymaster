@@ -1,3 +1,4 @@
+
 package ru.zeker.keymaster.resource;
 
 import io.smallrye.mutiny.Uni;
@@ -29,10 +30,18 @@ public class JwksResource {
     private final JwksBuilder jwksBuilder;
 
     @GET
-    @Operation(summary = "JWKS", description = "Возвращает публичные ключи подписи в формате JWKS.")
-    @APIResponse(responseCode = "200", description = "Набор публичных ключей",
-            content = @Content(mediaType = MediaType.APPLICATION_JSON,
-                    schema = @Schema(implementation = Map.class)))
+    @Operation(
+            summary = "JWKS",
+            description = "Возвращает публичные ключи подписи в формате JWKS."
+    )
+    @APIResponse(
+            responseCode = "200",
+            description = "Набор публичных ключей",
+            content = @Content(
+                    mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = Map.class)
+            )
+    )
     public Uni<Response> jwks() {
         return jwksBuilder.getJwks()
                 .map(jwks -> Response.ok(jwks.toJSONObject())

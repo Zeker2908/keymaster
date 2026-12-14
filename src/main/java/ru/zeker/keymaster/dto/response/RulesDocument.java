@@ -9,9 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Документ правил ровно в формате гейтвея.
- */
 @RegisterForReflection
 @Schema(description = "Набор RBAC-правил для гейтвея")
 public record RulesDocument(

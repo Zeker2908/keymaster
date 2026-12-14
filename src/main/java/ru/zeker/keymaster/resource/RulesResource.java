@@ -1,3 +1,4 @@
+
 package ru.zeker.keymaster.resource;
 
 import io.smallrye.mutiny.Uni;
@@ -30,12 +31,22 @@ public class RulesResource {
     private final RuleService rules;
 
     @GET
-    @Operation(summary = "Правила доступа",
-            description = "Возвращает согласованный снимок правил в формате гейтвея.")
-    @APIResponse(responseCode = "200", description = "Текущий набор правил",
-            content = @Content(mediaType = MediaType.APPLICATION_JSON,
-                    schema = @Schema(implementation = RulesDocument.class)))
-    @APIResponse(responseCode = "503", description = "Сохранённый набор правил невалиден")
+    @Operation(
+            summary = "Правила доступа",
+            description = "Возвращает согласованный снимок правил в формате гейтвея."
+    )
+    @APIResponse(
+            responseCode = "200",
+            description = "Текущий набор правил",
+            content = @Content(
+                    mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = RulesDocument.class)
+            )
+    )
+    @APIResponse(
+            responseCode = "503",
+            description = "Сохранённый набор правил невалиден"
+    )
     public Uni<Response> rules() {
         return rules.snapshot()
                 .map(snapshot -> Response.ok(snapshot.document())
