@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.config.RulesConfig;
 import ru.zeker.keymaster.domain.AuditAction;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.entity.PublicRule;
 import ru.zeker.keymaster.domain.entity.Role;
@@ -89,37 +90,37 @@ public class RuleService {
 
     public Uni<Void> deleteRoleRule(Actor actor, String roleName, UUID ruleId) {
         return Panache.withTransaction(() -> lockState()
-                .chain(() -> roles.findByName(roleName))
-                .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
-                .chain(role -> {
-                    if (isProtectedRole(role)) {
-                        return fail(ErrorCode.ROLE_PROTECTED);
-                    }
+                        .chain(() -> roles.findByName(roleName))
+                        .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
+                        .chain(role -> {
+                            if (isProtectedRole(role)) {
+                                return fail(ErrorCode.ROLE_PROTECTED);
+                            }
 
-                    return roleRules.findByIdAndRoleId(ruleId, role.getId())
-                            .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.RULE_NOT_FOUND))
-                            .chain(rule -> {
-                                if (rule.isSystem()) {
-                                    return fail(ErrorCode.RULE_PROTECTED);
-                                }
+                            return roleRules.findByIdAndRoleId(ruleId, role.getId())
+                                    .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.RULE_NOT_FOUND))
+                                    .chain(rule -> {
+                                        if (rule.isSystem()) {
+                                            return fail(ErrorCode.RULE_PROTECTED);
+                                        }
 
-                                RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
-                                return loadRuleSet()
-                                        .chain(current -> {
-                                            ensureWritable(withoutRoleRule(current, roleName, endpoint));
-                                            return roleRules.removeByIdAndRoleId(ruleId, role.getId())
-                                                    .chain(deleted -> deleted == 0
-                                                            ? fail(ErrorCode.RULE_NOT_FOUND)
-                                                            : bumpVersion())
-                                                    .chain(version -> audits.record(actor,
-                                                            AuditAction.ROLE_RULE_REMOVED,
-                                                            ROLE_RULE_TARGET,
-                                                            ruleId.toString(),
-                                                            AuditDetails.roleRule(roleName, endpoint,
-                                                                    isOnAdminPath(endpoint))));
-                                        });
-                            });
-                }))
+                                        RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
+                                        return loadRuleSet()
+                                                .chain(current -> {
+                                                    ensureWritable(withoutRoleRule(current, roleName, endpoint));
+                                                    return roleRules.removeByIdAndRoleId(ruleId, role.getId())
+                                                            .chain(deleted -> deleted == 0
+                                                                    ? fail(ErrorCode.RULE_NOT_FOUND)
+                                                                    : bumpVersion())
+                                                            .chain(_ -> audits.record(actor,
+                                                                    AuditAction.ROLE_RULE_REMOVED,
+                                                                    ROLE_RULE_TARGET,
+                                                                    ruleId.toString(),
+                                                                    AuditDetails.roleRule(roleName, endpoint,
+                                                                            isOnAdminPath(endpoint))));
+                                                });
+                                    });
+                        }))
                 .replaceWithVoid();
     }
 
@@ -127,7 +128,7 @@ public class RuleService {
         RuleEndpoint endpoint = parseInput(request);
 
         return Panache.withTransaction(() -> lockState()
-                .chain(() -> loadRuleSet())
+                .chain(this::loadRuleSet)
                 .chain(current -> {
                     ensureWritable(withPublicRule(current, endpoint));
                     return persistPublicRule(actor, endpoint);
@@ -136,28 +137,28 @@ public class RuleService {
 
     public Uni<Void> deletePublicRule(Actor actor, UUID ruleId) {
         return Panache.withTransaction(() -> lockState()
-                .chain(() -> publicRules.findById(ruleId))
-                .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.RULE_NOT_FOUND))
-                .chain(rule -> {
-                    if (rule.isSystem()) {
-                        return fail(ErrorCode.RULE_PROTECTED);
-                    }
+                        .chain(() -> publicRules.findById(ruleId))
+                        .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.RULE_NOT_FOUND))
+                        .chain(rule -> {
+                            if (rule.isSystem()) {
+                                return fail(ErrorCode.RULE_PROTECTED);
+                            }
 
-                    RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
-                    return loadRuleSet()
-                            .chain(current -> {
-                                ensureWritable(withoutPublicRule(current, endpoint));
-                                return publicRules.removeById(ruleId)
-                                        .chain(deleted -> deleted == 0
-                                                ? fail(ErrorCode.RULE_NOT_FOUND)
-                                                : bumpVersion())
-                                        .chain(version -> audits.record(actor,
-                                                AuditAction.PUBLIC_RULE_REMOVED,
-                                                PUBLIC_RULE_TARGET,
-                                                ruleId.toString(),
-                                                AuditDetails.publicRule(endpoint, isBroad(endpoint))));
-                            });
-                }))
+                            RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
+                            return loadRuleSet()
+                                    .chain(current -> {
+                                        ensureWritable(withoutPublicRule(current, endpoint));
+                                        return publicRules.removeById(ruleId)
+                                                .chain(deleted -> deleted == 0
+                                                        ? fail(ErrorCode.RULE_NOT_FOUND)
+                                                        : bumpVersion())
+                                                .chain(_ -> audits.record(actor,
+                                                        AuditAction.PUBLIC_RULE_REMOVED,
+                                                        PUBLIC_RULE_TARGET,
+                                                        ruleId.toString(),
+                                                        AuditDetails.publicRule(endpoint, isBroad(endpoint))));
+                                    });
+                        }))
                 .replaceWithVoid();
     }
 
@@ -176,7 +177,10 @@ public class RuleService {
     void warnBroadPublicRulesAtStartup(@Observes StartupEvent event) throws Throwable {
         try {
             List<PublicRule> stored = VertxContextSupport.subscribeAndAwait(
-                    () -> Panache.withSession(publicRules::findAllOrdered));
+                    () -> Panache.withSession(publicRules::findAllOrdered)
+                            .ifNoItem()
+                            .after(Consts.SECONDS_30)
+                            .fail());
 
             stored.stream()
                     .map(rule -> storedEndpoint(rule.getMethod(), rule.getPath()))

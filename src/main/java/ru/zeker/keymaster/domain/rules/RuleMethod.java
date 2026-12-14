@@ -1,5 +1,7 @@
 package ru.zeker.keymaster.domain.rules;
 
+import lombok.Getter;
+
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -17,6 +19,7 @@ public final class RuleMethod {
     private static final Set<String> SUPPORTED = Set.of(
             ANY_VALUE, "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS");
 
+    @Getter
     private final boolean any;
     private final String value;
 
@@ -54,10 +57,6 @@ public final class RuleMethod {
                     "must be one of *, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
         }
         return normalized;
-    }
-
-    public boolean isAny() {
-        return any;
     }
 
     public boolean matches(String method) {

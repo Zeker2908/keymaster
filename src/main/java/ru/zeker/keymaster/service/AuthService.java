@@ -8,6 +8,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.jwt.Subject;
@@ -51,7 +52,7 @@ public class AuthService {
     void onStart(@Observes StartupEvent e) throws Throwable {
         dummyHash = VertxContextSupport.subscribeAndAwait(
                 () -> hasher.hash(UUID.randomUUID().toString().toCharArray()).ifNoItem()
-                        .after(Duration.ofSeconds(30))
+                        .after(Consts.SECONDS_30)
                         .fail()
         );
     }

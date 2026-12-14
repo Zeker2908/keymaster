@@ -7,9 +7,8 @@ import jakarta.enterprise.event.Observes;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import ru.zeker.keymaster.config.BootstrapConfig;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.service.BootstrapAdminService;
-
-import java.time.Duration;
 
 @Slf4j
 @ApplicationScoped
@@ -39,7 +38,7 @@ public class BootstrapAdminInitializer {
 
         boolean created = VertxContextSupport.subscribeAndAwait(() -> admins.ensureAdmin(login, password)
                 .ifNoItem()
-                .after(Duration.ofSeconds(30))
+                .after(Consts.SECONDS_30)
                 .fail());
 
         if (created) {

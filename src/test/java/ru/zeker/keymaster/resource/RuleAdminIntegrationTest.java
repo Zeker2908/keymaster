@@ -346,7 +346,7 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
         Response roleRule = addRoleRule(role, "GET", "/api/keymaster/v1/admin/users");
         roleRule.then().statusCode(201);
         assertEquals("true",
-                auditFlag(roleRule.jsonPath().getString("id"), "role_rule.added", "adminPath"));
+                auditFlag(roleRule.jsonPath().getString("id"), "role_rule.added", "admin_path"));
 
         Response publicRule = addPublicRule("*", "/rbac-test/**");
         publicRule.then().statusCode(201);

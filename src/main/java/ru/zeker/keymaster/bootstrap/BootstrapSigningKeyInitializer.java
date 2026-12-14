@@ -7,9 +7,8 @@ import jakarta.enterprise.event.Observes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.config.BootstrapConfig;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.service.key.SigningKeyService;
-
-import java.time.Duration;
 
 @Slf4j
 @ApplicationScoped
@@ -27,9 +26,9 @@ public class BootstrapSigningKeyInitializer {
 
         boolean created = VertxContextSupport.subscribeAndAwait(
                 () -> keys.ensureInitialKey(config.signingKey().algorithm())
-                .ifNoItem()
-                .after(Duration.ofSeconds(30))
-                .fail());
+                        .ifNoItem()
+                        .after(Consts.SECONDS_30)
+                        .fail());
 
         if (created) {
             log.info("Initial signing key created");

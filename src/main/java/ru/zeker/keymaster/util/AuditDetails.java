@@ -35,16 +35,16 @@ public final class AuditDetails {
         details.put("role", roleName);
         details.put("method", rule.method().value());
         details.put("path", rule.path().value());
-        details.put("adminPath", adminPath);
+        details.put("admin_path", adminPath);
         return details;
     }
 
     public static Map<String, Object> publicRule(RuleEndpoint rule, boolean broad) {
-        return Map.of(
-                "method", rule.method().value(),
-                "path", rule.path().value(),
-                "broad", broad
-        );
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("method", rule.method().value());
+        details.put("path", rule.path().value());
+        details.put("broad", broad);
+        return details;
     }
 
     public static Map<String, Object> keyCreated(SigningKey key) {
@@ -52,8 +52,8 @@ public final class AuditDetails {
         return Map.of(
                 "kid", key.getKid(),
                 "alg", key.getAlg(),
-                "publishAt", timeline.publishAt(),
-                "activateAt", timeline.activateAt()
+                "publish_at", timeline.publishAt(),
+                "activate_at", timeline.activateAt()
         );
     }
 }
