@@ -27,7 +27,6 @@ public class RequestContextFilter implements ContainerRequestFilter, ContainerRe
 
     private static final String MDC_KEY_REQUEST_ID = "requestId";
     private static final String MDC_KEY_USER_ID = "userId";
-    private static final String MDC_KEY_CLIENT_IP = "clientIp";
 
     private static final String REQUEST_START_TIME = "requestStartTime";
 
@@ -90,7 +89,6 @@ public class RequestContextFilter implements ContainerRequestFilter, ContainerRe
 
         MDC.remove(MDC_KEY_REQUEST_ID);
         MDC.remove(MDC_KEY_USER_ID);
-        MDC.remove(MDC_KEY_CLIENT_IP);
     }
 
     private String extractClientIp(String forwardedFor) {

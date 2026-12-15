@@ -29,11 +29,13 @@ import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.LoginRequest;
 import ru.zeker.keymaster.dto.request.RefreshRequest;
 import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
+import ru.zeker.keymaster.dto.response.OAuth2Response;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.dto.response.WebTokenResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
+import ru.zeker.keymaster.exception.dto.OAuth2ErrorResponse;
 import ru.zeker.keymaster.service.AuthService;
 import ru.zeker.keymaster.service.CookieService;
 import ru.zeker.keymaster.service.PrincipalService;
@@ -119,6 +121,21 @@ public class AuthResource {
             description = "Заглушка для выдачи токена API-клиенту. "
                     + "Будет реализовано на этапе API-клиентов.",
             deprecated = true
+    )
+    @APIResponse(
+            responseCode = "200",
+            description = "Токены выданы",
+            content = @Content(schema = @Schema(implementation = OAuth2Response.class))
+    )
+    @APIResponse(
+            responseCode = "400",
+            description = "Ошибка OAuth2-запроса",
+            content = @Content(schema = @Schema(implementation = OAuth2ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "401",
+            description = "Ошибка аутентификации клиента",
+            content = @Content(schema = @Schema(implementation = OAuth2ErrorResponse.class))
     )
     public Uni<Response> loginBySecret(
             @HeaderParam(HttpHeaders.AUTHORIZATION) String authorization,

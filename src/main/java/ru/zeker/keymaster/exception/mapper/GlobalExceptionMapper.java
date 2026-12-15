@@ -3,16 +3,21 @@ package ru.zeker.keymaster.exception.mapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.exception.ErrorResponseFactory;
 import ru.zeker.keymaster.exception.KeyMasterException;
+import ru.zeker.keymaster.exception.OAuth2ErrorCode;
+import ru.zeker.keymaster.exception.OAuth2Exception;
 import ru.zeker.keymaster.exception.dto.ErrorDetail;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
+import ru.zeker.keymaster.exception.dto.OAuth2ErrorResponse;
 
 import java.time.Duration;
 import java.util.List;
@@ -104,6 +109,35 @@ public class GlobalExceptionMapper {
                 "Internal server error",
                 uriInfo
         );
+    }
+
+    @ServerExceptionMapper
+    public Response handleOauthException(OAuth2Exception exception, UriInfo uriInfo) {
+        OAuth2ErrorCode code = exception.getError();
+        int status = code.getStatus();
+        boolean serverSide = status >= 500;
+
+        if (serverSide) {
+            log.error("OAuth2 exception for request: {} - {}", path(uriInfo), exception.getMessage(), exception);
+        } else {
+            log.debug("OAuth2 exception for request: {} - {}", path(uriInfo), exception.getMessage());
+        }
+
+        String description = serverSide ? code.getDefaultDescription() : exception.getMessage();
+
+        Response.ResponseBuilder builder = Response.status(status)
+                .type(MediaType.APPLICATION_JSON_TYPE)
+                .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                .header("Pragma", "no-cache");
+
+        if (code == OAuth2ErrorCode.INVALID_CLIENT) {
+            builder.header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"keymaster\", charset=\"UTF-8\"");
+        }
+        if (code == OAuth2ErrorCode.TEMPORARILY_UNAVAILABLE) {
+            builder.header(HttpHeaders.RETRY_AFTER, "30");
+        }
+
+        return builder.entity(new OAuth2ErrorResponse(code.getWireCode(), description, null)).build();
     }
 
     private String path(UriInfo uriInfo) {
