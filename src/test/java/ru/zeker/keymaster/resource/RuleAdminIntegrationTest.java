@@ -47,8 +47,8 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
         response.then()
                 .statusCode(200)
                 .contentType(ContentType.JSON)
-                .header("Cache-Control", "no-store")
-                .header("ETag", matchesPattern("\"\\d+\""))
+                .header("Cache-Control", "private, no-cache")
+                .header("ETag", matchesPattern("\"[0-9a-f]{32}\""))
                 .body("$", hasKey("public"))
                 .body("$", hasKey("rules"))
                 .body("public.size()", equalTo(9))
@@ -67,6 +67,75 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
         roleRules.values().stream()
                 .flatMap(List::stream)
                 .forEach(rule -> assertEquals(List.of("method", "path"), List.copyOf(rule.keySet())));
+    }
+
+    @Test
+    void rulesEndpointReturnsStableEtagForUnchangedDocument() {
+        assertEquals(etag(), etag());
+    }
+
+    @Test
+    void rulesEndpointReturns304ForMatchingEtag() {
+        String etag = etag();
+
+        given()
+                .header("If-None-Match", etag)
+                .when()
+                .get("/v1/rules")
+                .then()
+                .statusCode(304)
+                .header("ETag", equalTo(etag))
+                .header("Cache-Control", equalTo("private, no-cache"))
+                .body(equalTo(""));
+    }
+
+    @Test
+    void rulesEndpointAcceptsWeakListAndWildcardEtagValues() {
+        String etag = etag();
+
+        // Список, weak-валидатор и * — всё это допустимые формы If-None-Match.
+        for (String value : List.of("W/" + etag, "\"stale\", " + etag, "*")) {
+            given()
+                    .header("If-None-Match", value)
+                    .when()
+                    .get("/v1/rules")
+                    .then()
+                    .statusCode(304)
+                    .header("ETag", equalTo(etag));
+        }
+    }
+
+    @Test
+    void rulesEndpointIgnoresStaleEtag() {
+        given()
+                .header("If-None-Match", "\"00000000000000000000000000000000\"")
+                .when()
+                .get("/v1/rules")
+                .then()
+                .statusCode(200)
+                .header("ETag", not(equalTo("\"00000000000000000000000000000000\"")))
+                .body("$", hasKey("rules"));
+    }
+
+    @Test
+    void etagChangesWhenRulesAreWrittenOutsideTheApi() {
+        String before = etag();
+
+        // Так пишут миграции и ручной SQL: документ меняется, version не растёт.
+        // ETag обязан это заметить, иначе гейтвей никогда не увидит новое правило.
+        pool.preparedQuery("""
+                        INSERT INTO keymaster.public_rule (method, path, system)
+                        VALUES ('POST', '/rbac-test/migration', false)
+                        """)
+                .execute().await().atMost(TIMEOUT);
+
+        given()
+                .when()
+                .get("/v1/rules")
+                .then()
+                .statusCode(200)
+                .header("ETag", not(equalTo(before)))
+                .body("public.path", hasItem("/rbac-test/migration"));
     }
 
     @Test
@@ -332,6 +401,15 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .await().atMost(TIMEOUT);
 
         given()
+                .when()
+                .get("/v1/rules")
+                .then()
+                .statusCode(503)
+                .body("error", equalTo("RULES_UNAVAILABLE"));
+
+        // 503 важнее условного GET: невалидный набор нельзя подтвердить как «не изменился».
+        given()
+                .header("If-None-Match", "*")
                 .when()
                 .get("/v1/rules")
                 .then()

@@ -81,7 +81,6 @@ services:
     restart: unless-stopped
 
   gatekeeper:
-    # 0.1.1 == latest на Docker Hub (zeker2908/gatekeeper)
     image: zeker2908/gatekeeper:latest
     depends_on:
       keymaster:
