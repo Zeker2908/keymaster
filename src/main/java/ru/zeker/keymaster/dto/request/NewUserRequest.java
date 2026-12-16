@@ -27,7 +27,7 @@ public record NewUserRequest(
         char[] password,
 
         @Schema(description = "Дополнительные роли пользователя. Роль account назначается автоматически",
-                example = "[\"projecta:user\"]")
+                example = "[\"projecta.user\"]")
         List<@NotBlank @Pattern(regexp = Patterns.ROLE_NAME) String> roles
 ) {
 }

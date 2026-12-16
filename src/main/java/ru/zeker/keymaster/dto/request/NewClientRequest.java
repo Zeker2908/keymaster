@@ -19,7 +19,7 @@ public record NewClientRequest(
                 example = "projecta-backend")
         String name,
 
-        @Schema(description = "Роли API-клиента", example = "[\"projecta:registrar\"]")
+        @Schema(description = "Роли API-клиента", example = "[\"projecta.registrar\"]")
         List<@NotBlank @Pattern(regexp = Patterns.ROLE_NAME) String> roles
 ) {
 }

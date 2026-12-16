@@ -462,7 +462,7 @@
                 }
               }
             },
-            "description": "Имя роли: 1–64 символа [a-z0-9._:-]."
+            "description": "Имя роли: 1–64 символа [a-z0-9._-]."
           },
           "response": [],
           "event": [
@@ -1320,7 +1320,7 @@
     },
     {
       "key": "roleName",
-      "value": "projecta:user",
+      "value": "projecta.user",
       "type": "string"
     },
     {

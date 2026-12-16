@@ -22,7 +22,7 @@ CREATE TABLE role (
     name        text        NOT NULL,
     description text,
     created_at  timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT role_name_chk CHECK (name ~ '^[a-z0-9][a-z0-9._:-]{0,63}$'),
+    CONSTRAINT role_name_chk CHECK (name ~ '^[a-z0-9][a-z0-9._-]{0,63}$'),
     CONSTRAINT role_name_uq  UNIQUE (name)
 );
 

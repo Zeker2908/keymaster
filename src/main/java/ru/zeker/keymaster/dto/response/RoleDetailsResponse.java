@@ -14,7 +14,7 @@ public record RoleDetailsResponse(
         @Schema(description = "UUID роли")
         UUID id,
 
-        @Schema(description = "Имя роли", example = "projecta:user")
+        @Schema(description = "Имя роли", example = "projecta.user")
         String name,
 
         @Schema(description = "Описание роли", example = "Пользователь проекта A")

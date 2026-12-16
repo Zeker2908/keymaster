@@ -6,7 +6,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @RegisterForReflection
 @Schema(description = "Краткая информация о роли")
 public record RoleResponse(
-        @Schema(description = "Имя роли", example = "projecta:user")
+        @Schema(description = "Имя роли", example = "projecta.user")
         String name
 ) {
 }

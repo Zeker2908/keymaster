@@ -12,8 +12,8 @@ import ru.zeker.keymaster.domain.Patterns;
 public record NewRoleRequest(
         @NotBlank
         @Pattern(regexp = Patterns.ROLE_NAME)
-        @Schema(description = "Имя роли: 1–64 символа, строчные латинские буквы, цифры, '.', '_', ':' или '-'",
-                example = "projecta:user")
+        @Schema(description = "Имя роли: 1–64 символа, строчные латинские буквы, цифры, '.', '_' или '-'",
+                example = "projecta.user")
         String name,
 
         @NotBlank

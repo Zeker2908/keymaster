@@ -402,6 +402,13 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void rejectsRoleNameWithColon() {
+        createRole("projecta:user")
+                .then()
+                .statusCode(400);
+    }
+
+    @Test
     void rejectsParallelDuplicateLogin() throws ExecutionException, InterruptedException {
         String login = uniqueLogin();
 
