@@ -65,7 +65,7 @@ class UserStatusIntegrationTest extends IntegrationTestBase {
 
         adminRequest()
                 .when()
-                .get("/v1/admin/users/{id}", userId)
+                .get("/v1/admin/principals/{id}", userId)
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("DISABLED"));
@@ -120,7 +120,7 @@ class UserStatusIntegrationTest extends IntegrationTestBase {
 
         adminRequest()
                 .when()
-                .get("/v1/admin/users/{id}", userId)
+                .get("/v1/admin/principals/{id}", userId)
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("ACTIVE"));
@@ -153,7 +153,7 @@ class UserStatusIntegrationTest extends IntegrationTestBase {
 
         adminRequest()
                 .when()
-                .get("/v1/admin/users/{id}", userId)
+                .get("/v1/admin/principals/{id}", userId)
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("ACTIVE"));
@@ -187,12 +187,12 @@ class UserStatusIntegrationTest extends IntegrationTestBase {
         disable(userId)
                 .then()
                 .statusCode(404)
-                .body("error", equalTo("USER_NOT_FOUND"));
+                .body("error", equalTo("PRINCIPAL_NOT_FOUND"));
 
         enable(userId)
                 .then()
                 .statusCode(404)
-                .body("error", equalTo("USER_NOT_FOUND"));
+                .body("error", equalTo("PRINCIPAL_NOT_FOUND"));
     }
 
     @Test
@@ -234,7 +234,7 @@ class UserStatusIntegrationTest extends IntegrationTestBase {
 
         adminRequest()
                 .when()
-                .get("/v1/admin/users/{id}", userId)
+                .get("/v1/admin/principals/{id}", userId)
                 .then()
                 .statusCode(200)
                 .body("status", equalTo("ACTIVE"));
@@ -342,13 +342,13 @@ class UserStatusIntegrationTest extends IntegrationTestBase {
     private Response disable(String userId) {
         return adminRequest()
                 .when()
-                .post("/v1/admin/users/{id}/disable", userId);
+                .post("/v1/admin/principals/{id}/disable", userId);
     }
 
     private Response enable(String userId) {
         return adminRequest()
                 .when()
-                .post("/v1/admin/users/{id}/enable", userId);
+                .post("/v1/admin/principals/{id}/enable", userId);
     }
 
     private Response login(String login) {

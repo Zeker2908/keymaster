@@ -51,12 +51,15 @@ public final class Secrets {
         }
     }
 
-    public static byte[] sha256(String data) {
-        return sha256(data.trim().getBytes(StandardCharsets.UTF_8));
+    public static String sha256Hex(String raw) {
+        return sha256Hex(raw.trim().getBytes(StandardCharsets.UTF_8));
     }
 
-    public static String sha256Hex(String raw) {
-        byte[] digest = sha256(raw.trim().getBytes(StandardCharsets.UTF_8));
-        return HexFormat.of().formatHex(digest);
+    public static String sha256Hex(byte[] data) {
+        return HexFormat.of().formatHex(sha256(data));
+    }
+
+    public static boolean constantTimeEquals(byte[] first, byte[] second) {
+        return first != null && second != null && MessageDigest.isEqual(first, second);
     }
 }

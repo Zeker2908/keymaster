@@ -22,6 +22,21 @@ public final class AuditDetails {
         return details;
     }
 
+    public static Map<String, Object> clientCreated(String clientId, Collection<Role> roles) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("clientId", clientId);
+        details.put("login", clientId);
+        details.put("roles", roles == null ? List.of() : roles.stream().map(Role::getName).toList());
+        return details;
+    }
+
+    public static Map<String, Object> clientSecretRotated(String clientId) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("clientId", clientId);
+        details.put("login", clientId);
+        return details;
+    }
+
     public static Map<String, Object> login(String login) {
         return Map.of("login", login);
     }

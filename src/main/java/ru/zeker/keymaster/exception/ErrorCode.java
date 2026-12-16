@@ -8,7 +8,9 @@ import lombok.RequiredArgsConstructor;
 public enum ErrorCode {
 
     LOGIN_ALREADY_EXISTS(409, "Login already exists"),
+    CLIENT_ALREADY_EXISTS(409, "Client already exists"),
     UNKNOWN_ROLE(400, "Unknown role"),
+    ROLE_FORBIDDEN(400, "Role is not allowed for API clients"),
     PASSWORD_POLICY_VIOLATION(400, "Password does not meet the policy"),
     SERVICE_OVERLOADED(503, "Service capacity exceeded"),
     UNAUTHORIZED(401, "Authentication required"),
@@ -16,6 +18,8 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(401, "Invalid refresh token"),
     FORBIDDEN(403, "Admin role required"),
     USER_NOT_FOUND(404, "User not found"),
+    CLIENT_NOT_FOUND(404, "Client not found"),
+    PRINCIPAL_NOT_FOUND(404, "Principal not found"),
     ROLE_NOT_FOUND(404, "Role not found"),
     LAST_ADMIN(409, "Cannot revoke the last active administrator role"),
     ROLE_NOT_REVOCABLE(409, "Role cannot be revoked"),

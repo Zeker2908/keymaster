@@ -152,6 +152,47 @@ public abstract class IntegrationTestBase {
     }
 
     /**
+     * {@code POST /admin/clients} без проверки статуса. При ответе 201 клиент
+     * регистрируется для чистки.
+     */
+    protected Response postClient(String clientId, List<String> roles) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("clientId", clientId);
+        if (roles != null) {
+            body.put("roles", roles);
+        }
+
+        Response response = adminRequest()
+                .contentType(ContentType.JSON)
+                .body(body)
+                .when()
+                .post("/v1/admin/clients");
+
+        if (response.statusCode() == 201) {
+            createdPrincipals.add(UUID.fromString(response.jsonPath().getString("id")));
+        }
+        return response;
+    }
+
+    /**
+     * Создаёт API-клиента с уникальным идентификатором; требует ответа 201.
+     */
+    protected Response createClient(List<String> roles) {
+        String clientId = uniqueClientId();
+        Response response = postClient(clientId, roles);
+        assertEquals(201, response.statusCode(),
+                () -> "creating client '" + clientId + "' failed: " + response.asString());
+        return response;
+    }
+
+    /**
+     * Уникальный идентификатор клиента в пределах ограничения {@code principal_login_chk}.
+     */
+    protected String uniqueClientId() {
+        return "c-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /**
      * {@code POST /admin/admin/roles}; при ответе 201 роль регистрируется для чистки.
      */
     protected Response createRole(String name) {

@@ -4,6 +4,7 @@ import io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase;
 import io.quarkus.panache.common.Sort;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.persistence.LockModeType;
 import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.response.PageResponse;
@@ -41,7 +42,13 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
         return find("id = ?1", id).firstResult();
     }
 
-    public Uni<PageResponse<Principal>> findUsers(int page, int size) {
+    public Uni<Principal> lockById(UUID id) {
+        return find("id = ?1", id)
+                .withLock(LockModeType.PESSIMISTIC_WRITE)
+                .firstResult();
+    }
+
+    public Uni<PageResponse<Principal>> findAllPrincipals(int page, int size) {
         return ReactivePagination.paginate(
                 findAll(Sort.by("login")),
                 page,

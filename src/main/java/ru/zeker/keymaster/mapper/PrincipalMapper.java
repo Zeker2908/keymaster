@@ -9,6 +9,8 @@ import ru.zeker.keymaster.domain.entity.PrincipalRoleId;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.dto.request.NewClientRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
+import ru.zeker.keymaster.dto.response.ClientResponse;
+import ru.zeker.keymaster.dto.response.PrincipalResponse;
 import ru.zeker.keymaster.dto.response.RoleResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
 
@@ -29,11 +31,27 @@ public interface PrincipalMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "kind", constant = "CLIENT")
     @Mapping(target = "status", constant = "ACTIVE")
-    @Mapping(target = "login", source = "name")
+    @Mapping(target = "login", source = "clientId")
     Principal toClient(NewClientRequest request);
 
     @Mapping(target = "roles", source = "roles")
     UserResponse toResponse(Principal principal, List<Role> roles);
+
+    default PrincipalResponse toPrincipalResponse(Principal principal, List<Role> roles) {
+        return new PrincipalResponse(
+                principal.getId(),
+                principal.getLogin(),
+                principal.getKind(),
+                principal.getStatus(),
+                roles == null ? List.of() : roles.stream().map(this::toRoleResponse).toList(),
+                principal.getCreatedAt()
+        );
+    }
+
+    @Mapping(target = "clientId", source = "principal.login")
+    @Mapping(target = "roles", source = "roles")
+    @Mapping(target = "clientSecret", source = "clientSecret")
+    ClientResponse toClientResponse(Principal principal, List<Role> roles, String clientSecret);
 
     @Mapping(target = "id", expression = "java(toId(principal, role))")
     @Mapping(target = "principal", source = "principal")

@@ -18,6 +18,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
@@ -30,15 +31,21 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import ru.zeker.keymaster.annotation.RequireAdmin;
+import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
+import ru.zeker.keymaster.dto.request.NewClientRequest;
 import ru.zeker.keymaster.dto.request.NewRoleRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
+import ru.zeker.keymaster.dto.response.ClientResponse;
+import ru.zeker.keymaster.dto.response.ClientSecretResponse;
 import ru.zeker.keymaster.dto.response.PageResponse;
+import ru.zeker.keymaster.dto.response.PrincipalResponse;
 import ru.zeker.keymaster.dto.response.RoleDetailsResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
+import ru.zeker.keymaster.service.ClientService;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.RoleService;
 
@@ -49,7 +56,7 @@ import java.util.UUID;
 @ApplicationScoped
 @RequiredArgsConstructor
 @Produces(MediaType.APPLICATION_JSON)
-@Tag(name = "Admin", description = "Административное управление пользователями и ролями")
+@Tag(name = "Admin", description = "Административное управление пользователями, API-клиентами и ролями")
 @SecurityRequirementsSet({
         @SecurityRequirement(name = "X-User-Id"),
         @SecurityRequirement(name = "X-User-Roles")
@@ -67,6 +74,7 @@ import java.util.UUID;
 public class AdminResource {
 
     private final PrincipalService principals;
+    private final ClientService clients;
     private final RoleService roles;
     private final RequestContext context;
 
@@ -96,20 +104,20 @@ public class AdminResource {
     public Uni<Response> createUser(@NotNull @Valid NewUserRequest request) {
         return principals.create(context.actor(), request)
                 .map(user -> Response.created(
-                                UriBuilder.fromPath("/v1/admin/users/{id}").build(user.id()))
+                                UriBuilder.fromPath("/v1/admin/principals/{id}").build(user.id()))
                         .entity(user)
                         .build());
     }
 
     @GET
-    @Path("/users")
+    @Path("/principals")
     @Operation(
-            summary = "Список пользователей",
-            description = "Возвращает пользователей с постраничной разбивкой."
+            summary = "Список принципалов",
+            description = "Возвращает пользователей и API-клиентов с постраничной разбивкой."
     )
     @APIResponse(
             responseCode = "200",
-            description = "Страница пользователей",
+            description = "Страница принципалов",
             content = @Content(schema = @Schema(implementation = PageResponse.class))
     )
     @APIResponse(
@@ -117,47 +125,53 @@ public class AdminResource {
             description = "Некорректные параметры пагинации",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
-    public Uni<PageResponse<UserResponse>> getUsers(
+    public Uni<PageResponse<PrincipalResponse>> getPrincipals(
             @QueryParam("page") @DefaultValue("0") @Min(0) int page,
             @QueryParam("size") @DefaultValue("20") @Min(1) @Max(200) int size) {
-        return principals.getAllPageable(page, size);
+        return principals.getAllPrincipalsPageable(page, size);
     }
 
     @GET
-    @Path("/users/{id}")
+    @Path("/principals/{id}")
     @Operation(
-            summary = "Получить пользователя",
-            description = "Возвращает пользователя и его роли."
+            summary = "Получить принципала",
+            description = "Возвращает пользователя или API-клиента и его роли."
     )
     @APIResponse(
             responseCode = "200",
-            description = "Пользователь найден",
-            content = @Content(schema = @Schema(implementation = UserResponse.class))
+            description = "Принципал найден",
+            content = @Content(schema = @Schema(implementation = PrincipalResponse.class))
+    )
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректный UUID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
     @APIResponse(
             responseCode = "404",
-            description = "Пользователь не найден",
+            description = "Принципал не найден",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
-    public Uni<UserResponse> getUser(@PathParam("id") UUID id) {
-        return principals.getById(id);
+    public Uni<PrincipalResponse> getPrincipal(@PathParam("id") UUID id) {
+        return principals.getPrincipalById(id);
     }
 
     @PUT
-    @Path("/users/{id}/roles/{role}")
+    @Path("/principals/{id}/roles/{role}")
     @Operation(
-            summary = "Назначить роль",
-            description = "Идемпотентно назначает роль пользователю."
+            summary = "Назначить роль принципалу",
+            description = "Идемпотентно назначает роль пользователю или API-клиенту. "
+                    + "API-клиенту нельзя назначить роли admin и account."
     )
     @APIResponse(responseCode = "204", description = "Роль назначена")
     @APIResponse(
             responseCode = "400",
-            description = "Некорректный UUID или имя роли",
+            description = "Некорректный UUID или имя роли, роль запрещена для API-клиента",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
     @APIResponse(
             responseCode = "404",
-            description = "Пользователь или роль не найдены",
+            description = "Принципал или роль не найдены",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
     public Uni<Response> assignRole(
@@ -170,10 +184,10 @@ public class AdminResource {
     }
 
     @DELETE
-    @Path("/users/{id}/roles/{role}")
+    @Path("/principals/{id}/roles/{role}")
     @Operation(
             summary = "Снять роль",
-            description = "Снимает роль с пользователя. Роль account снять нельзя, "
+            description = "Снимает роль с пользователя или API-клиента. Роль account снять нельзя, "
                     + "последнюю роль admin — тоже."
     )
     @APIResponse(responseCode = "204", description = "Роль снята")
@@ -184,7 +198,7 @@ public class AdminResource {
     )
     @APIResponse(
             responseCode = "404",
-            description = "Пользователь или роль не найдены",
+            description = "Принципал или роль не найдены",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
     @APIResponse(
@@ -202,12 +216,13 @@ public class AdminResource {
     }
 
     @POST
-    @Path("/users/{id}/disable")
+    @Path("/principals/{id}/disable")
     @Operation(
-            summary = "Заблокировать пользователя",
-            description = "Переводит пользователя в DISABLED и отзывает все его refresh-сессии."
+            summary = "Заблокировать принципала",
+            description = "Переводит пользователя или API-клиента в DISABLED "
+                    + "и отзывает refresh-сессии пользователя."
     )
-    @APIResponse(responseCode = "204", description = "Пользователь заблокирован")
+    @APIResponse(responseCode = "204", description = "Принципал заблокирован")
     @APIResponse(
             responseCode = "400",
             description = "Некорректный UUID",
@@ -215,7 +230,7 @@ public class AdminResource {
     )
     @APIResponse(
             responseCode = "404",
-            description = "Пользователь не найден",
+            description = "Принципал не найден",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
     @APIResponse(
@@ -223,18 +238,18 @@ public class AdminResource {
             description = "Нельзя заблокировать последнего активного admin",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
-    public Uni<Response> disableUser(@PathParam("id") UUID id) {
+    public Uni<Response> disablePrincipal(@PathParam("id") UUID id) {
         return principals.disable(context.actor(), id)
                 .replaceWith(Response.noContent().build());
     }
 
     @POST
-    @Path("/users/{id}/enable")
+    @Path("/principals/{id}/enable")
     @Operation(
-            summary = "Разблокировать пользователя",
-            description = "Переводит пользователя в ACTIVE."
+            summary = "Разблокировать принципала",
+            description = "Переводит пользователя или API-клиента в ACTIVE."
     )
-    @APIResponse(responseCode = "204", description = "Пользователь разблокирован")
+    @APIResponse(responseCode = "204", description = "Принципал разблокирован")
     @APIResponse(
             responseCode = "400",
             description = "Некорректный UUID",
@@ -242,10 +257,10 @@ public class AdminResource {
     )
     @APIResponse(
             responseCode = "404",
-            description = "Пользователь не найден",
+            description = "Принципал не найден",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
-    public Uni<Response> enableUser(@PathParam("id") UUID id) {
+    public Uni<Response> enablePrincipal(@PathParam("id") UUID id) {
         return principals.enable(context.actor(), id)
                 .replaceWith(Response.noContent().build());
     }
@@ -273,6 +288,66 @@ public class AdminResource {
             @NotNull @Valid ResetPasswordRequest request) {
         return principals.adminResetPassword(context.actor(), id, request)
                 .replaceWith(Response.noContent().build());
+    }
+
+    @POST
+    @Path("/clients")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(
+            summary = "Создать API-клиента",
+            description = "Создаёт API-клиента с ролями и возвращает секрет один раз. "
+                    + "Роль account клиенту не назначается."
+    )
+    @APIResponse(
+            responseCode = "201",
+            description = "Клиент создан, секрет возвращён один раз",
+            content = @Content(schema = @Schema(implementation = ClientResponse.class))
+    )
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректные данные, неизвестная или запрещённая роль",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "409",
+            description = "Клиент или пользователь с таким именем уже существует",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    public Uni<Response> createClient(@NotNull @Valid NewClientRequest request) {
+        return clients.create(context.actor(), request)
+                .map(client -> Response.created(
+                                UriBuilder.fromPath("/v1/admin/principals/{id}").build(client.id()))
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                        .entity(client)
+                        .build());
+    }
+
+    @POST
+    @Path("/clients/{id}/secret")
+    @Operation(
+            summary = "Ротировать секрет API-клиента",
+            description = "Заменяет секрет клиента и возвращает новый секрет один раз."
+    )
+    @APIResponse(
+            responseCode = "200",
+            description = "Секрет ротирован, новый секрет возвращён один раз",
+            content = @Content(schema = @Schema(implementation = ClientSecretResponse.class))
+    )
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректный UUID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "404",
+            description = "Клиент не найден",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    public Uni<Response> rotateClientSecret(@PathParam("id") UUID id) {
+        return clients.rotateSecret(context.actor(), id)
+                .map(secret -> Response.ok(secret)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                        .build());
     }
 
     @POST

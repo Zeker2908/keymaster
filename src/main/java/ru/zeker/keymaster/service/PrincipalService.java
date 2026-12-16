@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.domain.AuditAction;
 import ru.zeker.keymaster.domain.PasswordViolation;
+import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.PrincipalStatus;
 import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.context.Actor;
@@ -17,6 +18,7 @@ import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
 import ru.zeker.keymaster.dto.response.PageResponse;
+import ru.zeker.keymaster.dto.response.PrincipalResponse;
 import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -76,25 +78,22 @@ public class PrincipalService {
         return Panache.withSession(() -> principals.findSubjectById(id));
     }
 
-    public Uni<UserResponse> getById(UUID id) {
-        log.info("Searching for user, id={}", id);
+    public Uni<PrincipalResponse> getPrincipalById(UUID id) {
+        log.info("Searching for principal, id={}", id);
         return Panache.withSession(() -> principals.findById(id)
                 .onItem().ifNull().failWith(() ->
-                        new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                        new KeyMasterException(ErrorCode.PRINCIPAL_NOT_FOUND))
                 .chain(principal -> principalRoles.findRolesByPrincipalId(id)
-                        .map(userRoles -> mapper.toResponse(principal, userRoles)))
-                .invoke(() -> log.info("User found, id={}", id)));
+                        .map(principalRoles -> mapper.toPrincipalResponse(principal, principalRoles)))
+                .invoke(() -> log.info("Principal found, id={}", id)));
     }
 
-    public Uni<PageResponse<UserResponse>> getAllPageable(int page, int size) {
-        return Panache.withSession(() -> principals.findUsers(page, size)
-                .chain(result -> principalRoles.findRolesByPrincipalIds(
-                                result.content().stream()
-                                        .map(Principal::getId)
-                                        .toList())
+    public Uni<PageResponse<PrincipalResponse>> getAllPrincipalsPageable(int page, int size) {
+        return Panache.withSession(() -> principals.findAllPrincipals(page, size)
+                .chain(result -> rolesByPrincipal(result)
                         .map(rolesByPrincipal -> new PageResponse<>(
                                 result.content().stream()
-                                        .map(principal -> mapper.toResponse(principal,
+                                        .map(principal -> mapper.toPrincipalResponse(principal,
                                                 rolesByPrincipal.getOrDefault(principal.getId(), List.of())))
                                         .toList(),
                                 result.page(),
@@ -102,6 +101,13 @@ public class PrincipalService {
                                 result.totalElements(),
                                 result.totalPages()
                         ))));
+    }
+
+    private Uni<Map<UUID, List<Role>>> rolesByPrincipal(PageResponse<Principal> result) {
+        return principalRoles.findRolesByPrincipalIds(
+                result.content().stream()
+                        .map(Principal::getId)
+                        .toList());
     }
 
     public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
@@ -112,66 +118,78 @@ public class PrincipalService {
                 .invoke(response -> log.info("User '{}' created, id={}", response.login(), response.id()));
     }
 
-    public Uni<Void> assignRole(Actor actor, UUID userId, String roleName) {
-        log.info("Assigning role '{}' to user id={}", roleName, userId);
+    public Uni<Void> assignRole(Actor actor, UUID principalId, String roleName) {
+        log.info("Assigning role '{}' to principal id={}", roleName, principalId);
 
-        return Panache.withTransaction(() -> principals.findById(userId)
+        return Panache.withTransaction(() -> principals.findById(principalId)
                         .onItem().ifNull().failWith(() ->
-                                new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                                new KeyMasterException(ErrorCode.PRINCIPAL_NOT_FOUND))
                         .chain(principal -> roles.findByName(roleName)
                                 .onItem().ifNull().failWith(() ->
                                         new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
-                                .chain(role -> linkRole(actor, principal, role).replaceWithVoid())))
+                                .chain(role -> {
+                                    if (isRoleForbiddenForClient(principal, role)) {
+                                        return Uni.createFrom().failure(
+                                                new KeyMasterException(ErrorCode.ROLE_FORBIDDEN,
+                                                        "Role '" + roleName
+                                                                + "' is not allowed for API clients"));
+                                    }
+                                    return linkRole(actor, principal, role).replaceWithVoid();
+                                })))
                 .replaceWithVoid();
     }
 
-    public Uni<Void> revokeRole(Actor actor, UUID userId, String roleName) {
-        log.info("Revoking role '{}' from user id={}", roleName, userId);
+    public Uni<Void> revokeRole(Actor actor, UUID principalId, String roleName) {
+        log.info("Revoking role '{}' from principal id={}", roleName, principalId);
 
-        return Panache.withTransaction(() -> principals.findById(userId)
+        return Panache.withTransaction(() -> principals.findById(principalId)
                 .onItem().ifNull().failWith(() ->
-                        new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                        new KeyMasterException(ErrorCode.PRINCIPAL_NOT_FOUND))
                 .chain(principal -> roles.findByName(roleName)
                         .onItem().ifNull().failWith(() ->
                                 new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
                         .chain(role -> revokeWithAdminGuard(actor, principal, role))));
     }
 
-    public Uni<Void> disable(Actor actor, UUID userId) {
-        log.info("Disabling user id={}", userId);
+    public Uni<Void> disable(Actor actor, UUID principalId) {
+        log.info("Disabling principal id={}", principalId);
 
-        return Panache.withTransaction(() -> principals.findById(userId)
+        return Panache.withTransaction(() -> principals.findById(principalId)
                         .onItem().ifNull().failWith(() ->
-                                new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                                new KeyMasterException(ErrorCode.PRINCIPAL_NOT_FOUND))
                         .chain(principal -> {
                             if (principal.getStatus() == PrincipalStatus.DISABLED) {
-                                log.debug("User id={} is already disabled", userId);
+                                log.debug("Principal id={} is already disabled", principalId);
                                 return Uni.createFrom().voidItem();
                             }
 
                             return ensureNotLastActiveAdmin(principal)
                                     .chain(() -> changeStatus(actor, principal, PrincipalStatus.DISABLED,
-                                            AuditAction.USER_DISABLED, AuditDetails.login(principal.getLogin())))
-                                    .chain(() -> refreshTokens.revokeAllForPrincipal(
-                                            principal.getId(), RevokedReason.USER_DISABLED, clock.instant()));
+                                            disabledAction(principal),
+                                            AuditDetails.login(principal.getLogin())))
+                                    .chain(() -> principal.getKind() == PrincipalKind.USER
+                                            ? refreshTokens.revokeAllForPrincipal(
+                                            principal.getId(), RevokedReason.USER_DISABLED, clock.instant())
+                                            : Uni.createFrom().voidItem());
                         }))
                 .replaceWithVoid();
     }
 
-    public Uni<Void> enable(Actor actor, UUID userId) {
-        log.info("Enabling user id={}", userId);
+    public Uni<Void> enable(Actor actor, UUID principalId) {
+        log.info("Enabling principal id={}", principalId);
 
-        return Panache.withTransaction(() -> principals.findById(userId)
+        return Panache.withTransaction(() -> principals.findById(principalId)
                         .onItem().ifNull().failWith(() ->
-                                new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                                new KeyMasterException(ErrorCode.PRINCIPAL_NOT_FOUND))
                         .chain(principal -> {
                             if (principal.getStatus() == PrincipalStatus.ACTIVE) {
-                                log.debug("User id={} is already active", userId);
+                                log.debug("Principal id={} is already active", principalId);
                                 return Uni.createFrom().voidItem();
                             }
 
                             return changeStatus(actor, principal, PrincipalStatus.ACTIVE,
-                                    AuditAction.USER_ENABLED, AuditDetails.login(principal.getLogin()));
+                                    enabledAction(principal),
+                                    AuditDetails.login(principal.getLogin()));
                         }))
                 .replaceWithVoid();
     }
@@ -182,7 +200,9 @@ public class PrincipalService {
         return Panache.withSession(() -> principals.findById(userId))
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.USER_NOT_FOUND))
-                .chain(user -> changePassword(actor, user, request));
+                .chain(user -> user.getKind() == PrincipalKind.USER
+                        ? changePassword(actor, user, request)
+                        : Uni.createFrom().failure(new KeyMasterException(ErrorCode.USER_NOT_FOUND)));
     }
 
     public Uni<Void> resetPassword(Actor actor, ResetPasswordRequest request) {
@@ -254,7 +274,24 @@ public class PrincipalService {
                                    AuditAction action, Map<String, ?> details) {
         principal.setStatus(status);
         return principals.flush()
-                .chain(() -> audits.recordUser(actor, action, principal, details));
+                .chain(() -> audits.recordPrincipal(actor, action, principal, details));
+    }
+
+    private static boolean isRoleForbiddenForClient(Principal principal, Role role) {
+        return principal.getKind() == PrincipalKind.CLIENT
+                && (Role.ADMIN_ROLE.equals(role.getName()) || Role.ACCOUNT_ROLE.equals(role.getName()));
+    }
+
+    private static AuditAction disabledAction(Principal principal) {
+        return principal.getKind() == PrincipalKind.CLIENT
+                ? AuditAction.CLIENT_DISABLED
+                : AuditAction.USER_DISABLED;
+    }
+
+    private static AuditAction enabledAction(Principal principal) {
+        return principal.getKind() == PrincipalKind.CLIENT
+                ? AuditAction.CLIENT_ENABLED
+                : AuditAction.USER_ENABLED;
     }
 
     private Uni<Void> revokeWithAdminGuard(Actor actor, Principal principal, Role role) {
@@ -281,10 +318,10 @@ public class PrincipalService {
 
     private Uni<Void> unlinkRole(Actor actor, Principal principal, Role role) {
         return principalRoles.deleteByPrincipalIdAndRoleId(principal.getId(), role.getId())
-                .invoke(deleted -> log.debug("Role '{}' revoked from user '{}' (deleted={})",
+                .invoke(deleted -> log.debug("Role '{}' revoked from principal '{}' (deleted={})",
                         role.getName(), principal.getLogin(), deleted))
                 .chain(deleted -> deleted > 0
-                        ? audits.recordUser(actor, AuditAction.ROLE_REVOKED, principal,
+                        ? audits.recordPrincipal(actor, AuditAction.ROLE_REVOKED, principal,
                         AuditDetails.role(role))
                         : Uni.createFrom().voidItem());
     }
@@ -326,10 +363,10 @@ public class PrincipalService {
 
     private Uni<Role> linkRole(Actor actor, Principal principal, Role role) {
         return principalRoles.assign(principal.getId(), role.getId())
-                .invoke(assigned -> log.debug("Role '{}' {} user '{}'",
+                .invoke(assigned -> log.debug("Role '{}' {} principal '{}'",
                         role.getName(), assigned ? "linked to" : "already linked to", principal.getLogin()))
                 .chain(assigned -> assigned
-                        ? audits.recordUser(actor, AuditAction.ROLE_ASSIGNED, principal,
+                        ? audits.recordPrincipal(actor, AuditAction.ROLE_ASSIGNED, principal,
                         AuditDetails.role(role))
                         : Uni.createFrom().voidItem())
                 .replaceWith(role);

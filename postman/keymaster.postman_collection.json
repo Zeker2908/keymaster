@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "fbf80c91-d382-451b-b0ea-3ffa412460ec",
     "name": "Keymaster API",
-    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
+    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются и ротируются в папке «07 · Admin: API-клиенты».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06; папка 07 запускается по необходимости. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -166,16 +166,16 @@
       ]
     },
     {
-      "name": "02 · Admin: пользователи",
-      "description": "Требуется роль admin. Роль account назначается автоматически при создании.\n\n«Create user» кладёт id нового пользователя в {{targetUserId}} — остальные запросы папки работают с ним.",
+      "name": "02 · Admin: пользователи и принципалы",
+      "description": "Требуется роль admin. Создание пользователя и сброс его пароля — /admin/users; общие операции (список, получение, роли, блокировка) для пользователей и API-клиентов — /admin/principals. Роль account назначается пользователю автоматически при создании.\n\n«Create user» кладёт id нового принципала в {{targetPrincipalId}} — остальные запросы папки работают с ним. Для API-клиентов используйте папку «07 · Admin: API-клиенты».",
       "item": [
         {
-          "name": "List users",
+          "name": "List principals",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users?page=0&size=20",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals?page=0&size=20",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -184,7 +184,7 @@
                 "keymaster",
                 "v1",
                 "admin",
-                "users"
+                "principals"
               ],
               "query": [
                 {
@@ -197,7 +197,7 @@
                 }
               ]
             },
-            "description": "Если {{targetUserId}} пуст, скрипт подставит id первого пользователя из выдачи."
+            "description": "Возвращает страницу всех принципалов: и пользователей, и API-клиентов. Поле login содержит логин пользователя или идентификатор API-клиента."
           },
           "response": [],
           "event": [
@@ -206,11 +206,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const page = pm.response.json();",
-                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "if (pm.response.code === 200 && !pm.collectionVariables.get('targetUserId') && page.content.length > 0) {",
-                  "  pm.collectionVariables.set('targetUserId', page.content[0].id);",
-                  "}"
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -259,7 +255,7 @@
                 "exec": [
                   "pm.test('201 Created', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201) {",
-                  "  pm.collectionVariables.set('targetUserId', pm.response.json().id);",
+                  "  pm.collectionVariables.set('targetPrincipalId', pm.response.json().id);",
                   "}"
                 ]
               }
@@ -267,12 +263,12 @@
           ]
         },
         {
-          "name": "Get user",
+          "name": "Get principal",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetUserId}}",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -281,11 +277,11 @@
                 "keymaster",
                 "v1",
                 "admin",
-                "users",
-                "{{targetUserId}}"
+                "principals",
+                "{{targetPrincipalId}}"
               ]
             },
-            "description": "Возвращает пользователя ({{targetUserId}}) и его роли."
+            "description": "Возвращает принципала ({{targetPrincipalId}}): пользователя или API-клиента и его роли."
           },
           "response": []
         },
@@ -295,7 +291,7 @@
             "method": "PUT",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetUserId}}/roles/{{roleName}}",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/roles/{{roleName}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -304,13 +300,13 @@
                 "keymaster",
                 "v1",
                 "admin",
-                "users",
-                "{{targetUserId}}",
+                "principals",
+                "{{targetPrincipalId}}",
                 "roles",
                 "{{roleName}}"
               ]
             },
-            "description": "Идемпотентно. Роль должна существовать — создайте её в папке «03 · Admin: роли и правила»."
+            "description": "Идемпотентно назначает роль принципалу (пользователю или API-клиенту) по /admin/principals/{id}/roles/{role}. Роль должна существовать — создайте её в папке «03 · Admin: роли и правила». API-клиенту роли admin и account запрещены (400 ROLE_FORBIDDEN)."
           },
           "response": []
         },
@@ -320,7 +316,7 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetUserId}}/roles/{{roleName}}",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/roles/{{roleName}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -329,23 +325,23 @@
                 "keymaster",
                 "v1",
                 "admin",
-                "users",
-                "{{targetUserId}}",
+                "principals",
+                "{{targetPrincipalId}}",
                 "roles",
                 "{{roleName}}"
               ]
             },
-            "description": "Роль account и последнюю роль admin снять нельзя (409)."
+            "description": "Снимает роль с принципала (пользователя или API-клиента). Роль account и последнюю роль admin снять нельзя (409)."
           },
           "response": []
         },
         {
-          "name": "Disable user",
+          "name": "Disable principal",
           "request": {
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetUserId}}/disable",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/disable",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -354,22 +350,22 @@
                 "keymaster",
                 "v1",
                 "admin",
-                "users",
-                "{{targetUserId}}",
+                "principals",
+                "{{targetPrincipalId}}",
                 "disable"
               ]
             },
-            "description": "Переводит в DISABLED и отзывает refresh-сессии. Последнего активного admin заблокировать нельзя."
+            "description": "Переводит пользователя или API-клиента в DISABLED; пользователю дополнительно отзывает refresh-сессии. Последнего активного admin заблокировать нельзя."
           },
           "response": []
         },
         {
-          "name": "Enable user",
+          "name": "Enable principal",
           "request": {
             "method": "POST",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetUserId}}/enable",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/enable",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -378,11 +374,12 @@
                 "keymaster",
                 "v1",
                 "admin",
-                "users",
-                "{{targetUserId}}",
+                "principals",
+                "{{targetPrincipalId}}",
                 "enable"
               ]
-            }
+            },
+            "description": "Переводит пользователя или API-клиента в ACTIVE."
           },
           "response": []
         },
@@ -397,7 +394,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetUserId}}/password",
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetPrincipalId}}/password",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -407,7 +404,7 @@
                 "v1",
                 "admin",
                 "users",
-                "{{targetUserId}}",
+                "{{targetPrincipalId}}",
                 "password"
               ]
             },
@@ -420,7 +417,7 @@
                 }
               }
             },
-            "description": "Админский сброс: oldPassword для валидации обязателен, но не проверяется."
+            "description": "Админский сброс пароля пользователя. Клиенту этот путь недоступен (404 USER_NOT_FOUND) — для клиента используйте ротацию секрета. oldPassword для валидации обязателен, но не проверяется."
           },
           "response": []
         }
@@ -1260,6 +1257,103 @@
           ]
         }
       ]
+    },
+    {
+      "name": "07 · Admin: API-клиенты",
+      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 CLIENT_ALREADY_EXISTS.",
+      "item": [
+        {
+          "name": "Create client",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{newClientId}}\",\n  \"roles\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Создаёт API-клиента. clientId: 3–32 символа [a-z0-9._-]; roles необязательны, account автоматически не добавляется, admin/account запрещены. Секрет возвращается один раз с Cache-Control: no-store."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201 && body.id) {",
+                  "  pm.collectionVariables.set('targetClientId', body.id);",
+                  "  pm.collectionVariables.set('clientSecret', body.clientSecret || '');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rotate client secret",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/clients/{{targetClientId}}/secret",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "clients",
+                "{{targetClientId}}",
+                "secret"
+              ]
+            },
+            "description": "Ротирует секрет API-клиента и возвращает новый clientSecret один раз с Cache-Control: no-store. Для неизвестного id или не-CLIENT — 404 CLIENT_NOT_FOUND."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && body.clientSecret) {",
+                  "  pm.collectionVariables.set('clientSecret', body.clientSecret);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
@@ -1304,7 +1398,7 @@
       "type": "string"
     },
     {
-      "key": "targetUserId",
+      "key": "targetPrincipalId",
       "value": "",
       "type": "string"
     },
@@ -1330,6 +1424,21 @@
     },
     {
       "key": "publicRuleId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newClientId",
+      "value": "postman.client",
+      "type": "string"
+    },
+    {
+      "key": "targetClientId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clientSecret",
       "value": "",
       "type": "string"
     }

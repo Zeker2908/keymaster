@@ -6,6 +6,7 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.RequiredArgsConstructor;
 import ru.zeker.keymaster.domain.AuditAction;
+import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.entity.AuditLog;
 import ru.zeker.keymaster.domain.entity.Principal;
@@ -20,6 +21,7 @@ import java.util.Map;
 public class AuditService {
 
     private static final String USER = "user";
+    private static final String CLIENT = "client";
     private static final String ROLE = "role";
     private static final String KEY = "signingKey";
 
@@ -28,6 +30,17 @@ public class AuditService {
 
     public Uni<Void> recordUser(Actor actor, AuditAction action, Principal principal, Map<String, ?> details) {
         return record(actor, action, USER, principal.getId().toString(), details);
+    }
+
+    public Uni<Void> recordClient(Actor actor, AuditAction action, Principal client, Map<String, ?> details) {
+        return record(actor, action, CLIENT, client.getId().toString(), details);
+    }
+
+    public Uni<Void> recordPrincipal(Actor actor, AuditAction action, Principal principal,
+                                     Map<String, ?> details) {
+        return principal.getKind() == PrincipalKind.CLIENT
+                ? recordClient(actor, action, principal, details)
+                : recordUser(actor, action, principal, details);
     }
 
     public Uni<Void> recordRole(Actor actor, AuditAction action, Role role) {

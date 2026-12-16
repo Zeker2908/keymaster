@@ -87,7 +87,7 @@ class RoleRevocationTest extends IntegrationTestBase {
         revokeRole(UUID.randomUUID().toString(), "admin")
                 .then()
                 .statusCode(404)
-                .body("error", equalTo("USER_NOT_FOUND"));
+                .body("error", equalTo("PRINCIPAL_NOT_FOUND"));
     }
 
     @Test
@@ -235,6 +235,6 @@ class RoleRevocationTest extends IntegrationTestBase {
     private Response revokeRole(String userId, String role) {
         return adminRequest()
                 .when()
-                .delete("/v1/admin/users/{id}/roles/{role}", userId, role);
+                .delete("/v1/admin/principals/{id}/roles/{role}", userId, role);
     }
 }
