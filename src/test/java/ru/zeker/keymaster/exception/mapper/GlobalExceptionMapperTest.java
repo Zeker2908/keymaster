@@ -4,6 +4,7 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.exception.ErrorResponseFactory;
+import ru.zeker.keymaster.exception.OAuth2ErrorResponseFactory;
 import ru.zeker.keymaster.exception.ServiceOverloadedException;
 import ru.zeker.keymaster.exception.TooManyRequestsException;
 
@@ -79,7 +80,7 @@ class GlobalExceptionMapperTest {
         ErrorResponseFactory factory = mock(ErrorResponseFactory.class);
         when(factory.create(anyInt(), anyString(), anyString(), anyList(), eq(uriInfo)))
                 .thenReturn(Response.status(status).build());
-        return new GlobalExceptionMapper(factory);
+        return new GlobalExceptionMapper(factory, new OAuth2ErrorResponseFactory());
     }
 
     private UriInfo uriInfo() {

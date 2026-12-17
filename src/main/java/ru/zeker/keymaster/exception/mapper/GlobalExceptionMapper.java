@@ -14,6 +14,7 @@ import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.exception.ErrorResponseFactory;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.OAuth2ErrorCode;
+import ru.zeker.keymaster.exception.OAuth2ErrorResponseFactory;
 import ru.zeker.keymaster.exception.OAuth2Exception;
 import ru.zeker.keymaster.exception.dto.ErrorDetail;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
@@ -30,6 +31,7 @@ public class GlobalExceptionMapper {
     private static final String RETRY_AFTER = "Retry-After";
 
     private final ErrorResponseFactory errorResponseFactory;
+    private final OAuth2ErrorResponseFactory oauth2ErrorResponseFactory;
 
     @ServerExceptionMapper
     public Response handleKeyMaster(KeyMasterException exception, UriInfo uriInfo) {
@@ -78,6 +80,13 @@ public class GlobalExceptionMapper {
         int statusCode = originalResponse.getStatus();
         Response.Status status = Response.Status.fromStatusCode(statusCode);
         String path = path(uriInfo);
+
+        if (statusCode >= 400 && statusCode < 500 && path.endsWith("/auth/token")) {
+            OAuth2ErrorCode code = statusCode == 401
+                    ? OAuth2ErrorCode.INVALID_CLIENT
+                    : OAuth2ErrorCode.INVALID_REQUEST;
+            return oauth2ErrorResponseFactory.create(code, code.getDefaultDescription());
+        }
 
         if (statusCode >= 500) {
             log.error("HTTP {} while processing request: {}", statusCode, path, exception);

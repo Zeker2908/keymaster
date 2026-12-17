@@ -22,6 +22,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
+import org.jboss.resteasy.reactive.RestForm;
 import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.domain.oauth.TokenRequest;
@@ -42,6 +43,7 @@ import ru.zeker.keymaster.service.CookieService;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.TokenService;
 
+import java.util.List;
 import java.util.Optional;
 
 @Path("/v1/auth")
@@ -118,7 +120,7 @@ public class AuthResource {
 
     @POST
     @Path("/token")
-    @Consumes(MediaType.WILDCARD)
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     @Operation(
             summary = "Client credentials",
             description = "Выдаёт access-токен API-клиенту по grant_type=client_credentials. "
@@ -144,17 +146,18 @@ public class AuthResource {
             description = "Слишком много попыток получения токена",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
-    public Uni<Response> loginBySecret(@Context HttpHeaders headers, String body) {
-        TokenRequest request;
-        try {
-            request = TokenRequestParser.parse(
-                    headers.getHeaderString(HttpHeaders.CONTENT_TYPE),
-                    headers.getRequestHeader(HttpHeaders.AUTHORIZATION),
-                    body
-            );
-        } catch (OAuth2Exception e) {
-            return Uni.createFrom().failure(e);
-        }
+    public Uni<Response> loginBySecret(
+            @Context HttpHeaders headers,
+            @RestForm("grant_type") List<String> grantTypes,
+            @RestForm("client_id") List<String> clientIds,
+            @RestForm("client_secret") List<String> clientSecrets
+    ) {
+        TokenRequest request = TokenRequestParser.parse(
+                headers.getRequestHeader(HttpHeaders.AUTHORIZATION),
+                grantTypes,
+                clientIds,
+                clientSecrets
+        );
 
         return tokens.issue(context.actor(), request)
                 .map(tokenResponse -> Response.ok(tokenResponse)

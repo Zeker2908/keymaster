@@ -1,37 +1,29 @@
 package ru.zeker.keymaster.domain.oauth;
 
-import jakarta.ws.rs.core.MediaType;
 import org.apache.commons.lang3.StringUtils;
 import ru.zeker.keymaster.exception.OAuth2ErrorCode;
 import ru.zeker.keymaster.exception.OAuth2Exception;
 
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 /**
- * Разбирает запрос token endpoint по RFC 6749: form-urlencoded параметры и
- * аутентификацию клиента только через HTTP Basic (client_secret_basic).
+ * Проверяет параметры token endpoint по RFC 6749 и аутентификацию клиента
+ * только через HTTP Basic (client_secret_basic).
  */
 public final class TokenRequestParser {
 
     public static final String CLIENT_CREDENTIALS = "client_credentials";
-    private static final String GRANT_TYPE = "grant_type";
-    private static final String CLIENT_ID = "client_id";
-    private static final String CLIENT_SECRET = "client_secret";
 
     private TokenRequestParser() {
     }
 
-    public static TokenRequest parse(String contentType, List<String> authorizationHeaders, String body) {
-        requireFormContentType(contentType);
-
-        Map<String, String> parameters = parseForm(body);
-
-        String grantType = parameters.get(GRANT_TYPE);
+    public static TokenRequest parse(
+            List<String> authorizationHeaders,
+            List<String> grantTypes,
+            List<String> clientIds,
+            List<String> clientSecrets
+    ) {
+        String grantType = singleValue(grantTypes);
         if (StringUtils.isBlank(grantType)) {
             throw invalidRequest();
         }
@@ -39,7 +31,7 @@ public final class TokenRequestParser {
             throw new OAuth2Exception(OAuth2ErrorCode.UNSUPPORTED_GRANT_TYPE);
         }
 
-        if (parameters.containsKey(CLIENT_ID) || parameters.containsKey(CLIENT_SECRET)) {
+        if (present(clientIds) || present(clientSecrets)) {
             throw invalidRequest();
         }
 
@@ -60,56 +52,18 @@ public final class TokenRequestParser {
         return new TokenRequest(credentials);
     }
 
-    private static void requireFormContentType(String contentType) {
-        if (StringUtils.isBlank(contentType)) {
+    private static String singleValue(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        if (values.size() > 1) {
             throw invalidRequest();
         }
-
-        String mediaType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
-        if (!MediaType.APPLICATION_FORM_URLENCODED.equals(mediaType)) {
-            throw invalidRequest();
-        }
+        return values.getFirst();
     }
 
-    private static Map<String, String> parseForm(String body) {
-        Map<String, String> parameters = new LinkedHashMap<>();
-
-        if (StringUtils.isEmpty(body)) {
-            return parameters;
-        }
-
-        for (String pair : body.split("&", -1)) {
-            if (pair.isEmpty()) {
-                continue;
-            }
-
-            int separator = pair.indexOf('=');
-            String rawName = separator >= 0 ? pair.substring(0, separator) : pair;
-            String rawValue = separator >= 0 ? pair.substring(separator + 1) : StringUtils.EMPTY;
-
-            String name = decode(rawName);
-            String value = decode(rawValue);
-
-            if (name.isEmpty()) {
-                throw invalidRequest();
-            }
-
-            if (parameters.containsKey(name)) {
-                throw invalidRequest();
-            }
-
-            parameters.put(name, value);
-        }
-
-        return parameters;
-    }
-
-    private static String decode(String raw) {
-        try {
-            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
-            throw invalidRequest();
-        }
+    private static boolean present(List<String> values) {
+        return values != null && !values.isEmpty();
     }
 
     private static OAuth2Exception invalidRequest() {

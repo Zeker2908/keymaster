@@ -11,6 +11,8 @@ import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.domain.oauth.ClientSecrets;
 import ru.zeker.keymaster.domain.oauth.TokenRequest;
 import ru.zeker.keymaster.dto.response.OAuth2Response;
+import ru.zeker.keymaster.exception.ErrorCode;
+import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.OAuth2ErrorCode;
 import ru.zeker.keymaster.exception.OAuth2Exception;
 import ru.zeker.keymaster.repository.PrincipalRepository;
@@ -52,7 +54,8 @@ public class TokenService {
                     ticket.success();
                     log.info("Client token issued: clientId={}", clientId);
                 })
-                .onFailure(failure -> !isInvalidClient(failure)).invoke(ticket::refund);
+                .onFailure(failure -> !isInvalidClient(failure)).invoke(ticket::refund)
+                .onFailure().transform(TokenService::toOAuthError);
     }
 
     private Uni<OAuth2Response> authenticate(Subject subject, String clientSecret) {
@@ -79,5 +82,20 @@ public class TokenService {
     private static boolean isInvalidClient(Throwable failure) {
         return failure instanceof OAuth2Exception exception
                 && exception.getError() == OAuth2ErrorCode.INVALID_CLIENT;
+    }
+
+    static Throwable toOAuthError(Throwable failure) {
+        if (failure instanceof OAuth2Exception) {
+            return failure;
+        }
+        if (failure instanceof KeyMasterException exception
+                && exception.getCode() == ErrorCode.TOO_MANY_REQUESTS) {
+            return failure;
+        }
+        if (failure instanceof KeyMasterException exception
+                && exception.getCode().getStatus() == 503) {
+            return new OAuth2Exception(OAuth2ErrorCode.TEMPORARILY_UNAVAILABLE, failure);
+        }
+        return new OAuth2Exception(OAuth2ErrorCode.SERVER_ERROR, failure);
     }
 }

@@ -21,14 +21,7 @@ public record OAuth2Response(
 
         @JsonProperty("expires_in")
         @Schema(description = "Время жизни access-токена в секундах", example = "900")
-        Long expiresIn,
-
-        @JsonProperty("refresh_token")
-        @Schema(description = "Refresh-токен")
-        String refreshToken,
-
-        @Schema(description = "Область действия токена", example = "read write")
-        String scope
+        Long expiresIn
 ) {
 
 }

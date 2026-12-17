@@ -5,6 +5,7 @@ import io.quarkus.panache.common.Sort;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
+import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.response.PageResponse;
@@ -57,15 +58,15 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
     }
 
     public Uni<Subject> findSubjectByLogin(String login) {
-        return findSubject(SUBJECT_SQL.formatted("p.login = :login", "USER"), "login", login);
+        return findSubject(SUBJECT_SQL.formatted("p.login = :login", PrincipalKind.USER), "login", login);
     }
 
     public Uni<Subject> findClientSubjectByLogin(String login) {
-        return findSubject(SUBJECT_SQL.formatted("p.login = :login", "CLIENT"), "login", login);
+        return findSubject(SUBJECT_SQL.formatted("p.login = :login", PrincipalKind.CLIENT), "login", login);
     }
 
     public Uni<Subject> findSubjectById(UUID id) {
-        return findSubject(SUBJECT_SQL.formatted("p.id = :id", "USER"), "id", id);
+        return findSubject(SUBJECT_SQL.formatted("p.id = :id", PrincipalKind.USER), "id", id);
     }
 
     private Uni<Subject> findSubject(String sql, String parameter, Object value) {
