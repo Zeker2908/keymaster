@@ -102,7 +102,7 @@ class ClientResourceIntegrationTest extends IntegrationTestBase {
         postClient(clientId, List.of())
                 .then()
                 .statusCode(409)
-                .body("error", equalTo("CLIENT_ALREADY_EXISTS"));
+                .body("error", equalTo("PRINCIPAL_ALREADY_EXISTS"));
 
         String userLogin = uniqueLogin();
         postUser(userLogin, List.of()).then().statusCode(201);
@@ -110,7 +110,7 @@ class ClientResourceIntegrationTest extends IntegrationTestBase {
         postClient(userLogin, List.of())
                 .then()
                 .statusCode(409)
-                .body("error", equalTo("CLIENT_ALREADY_EXISTS"));
+                .body("error", equalTo("PRINCIPAL_ALREADY_EXISTS"));
     }
 
     @Test

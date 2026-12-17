@@ -148,7 +148,7 @@ class AuthServiceTest {
 
         JWT jwt = mock(JWT.class);
         when(jwt.serialize()).thenReturn("signed-token");
-        when(resolver.activeKey()).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
+        when(resolver.activeKey(any())).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
         when(tokenFactory.issue(any(), eq(subject), any())).thenReturn(jwt);
         when(tokenFactory.ttl()).thenReturn(Duration.ofMinutes(15));
         when(refreshTokens.issue(any(), any()))
@@ -192,7 +192,7 @@ class AuthServiceTest {
 
         JWT jwt = mock(JWT.class);
         when(jwt.serialize()).thenReturn("signed-token");
-        when(resolver.activeKey()).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
+        when(resolver.activeKey(any())).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
         when(tokenFactory.issue(any(), eq(subject), any())).thenReturn(jwt);
         when(tokenFactory.ttl()).thenReturn(Duration.ofMinutes(15));
 

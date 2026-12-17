@@ -41,12 +41,12 @@ class ClientSecretsTest {
     }
 
     @Test
-    void verifiesSecretAgainstHashInBothArgumentOrders() {
+    void verifiesSecretAgainstHash() {
         String secret = ClientSecrets.generate(RANDOM);
         String hash = ClientSecrets.hash(secret);
 
         assertTrue(ClientSecrets.verify(hash, secret));
-        assertTrue(ClientSecrets.verify(secret, hash));
+        assertFalse(ClientSecrets.verify(secret, hash));
         assertFalse(ClientSecrets.verify(hash, ClientSecrets.generate(RANDOM)));
     }
 

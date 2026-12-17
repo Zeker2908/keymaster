@@ -1,9 +1,5 @@
 package ru.zeker.keymaster.domain.rules;
 
-/**
- * Ошибка разбора правила RBAC: пути или HTTP-метода.
- * Сообщение всегда содержит исходное значение и конкретную причину отказа.
- */
 public final class RulePatternException extends IllegalArgumentException {
 
     private final String input;

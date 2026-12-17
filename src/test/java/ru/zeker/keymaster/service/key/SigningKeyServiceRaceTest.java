@@ -12,6 +12,7 @@ import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.repository.SigningKeyRepository;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,7 +41,7 @@ class SigningKeyServiceRaceTest {
                 .thenReturn(Uni.createFrom().failure(scheduleConflict()));
         QuarkusMock.installMockForType(repository, SigningKeyRepository.class);
 
-        boolean created = VertxContextSupport.subscribeAndAwait(() -> keys.ensureInitialKey(Algorithm.RS256)
+        boolean created = VertxContextSupport.subscribeAndAwait(() -> keys.ensureInitialKey(Algorithm.RS256, Instant.now())
                 .ifNoItem()
                 .after(TIMEOUT)
                 .fail());
@@ -59,7 +60,7 @@ class SigningKeyServiceRaceTest {
         QuarkusMock.installMockForType(repository, SigningKeyRepository.class);
 
         Throwable failure = assertThrows(Throwable.class, () ->
-                VertxContextSupport.subscribeAndAwait(() -> keys.ensureInitialKey(Algorithm.RS256)
+                VertxContextSupport.subscribeAndAwait(() -> keys.ensureInitialKey(Algorithm.RS256, Instant.now())
                         .ifNoItem()
                         .after(TIMEOUT)
                         .fail()));

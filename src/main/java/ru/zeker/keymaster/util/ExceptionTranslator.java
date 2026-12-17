@@ -16,7 +16,7 @@ import java.util.Optional;
 public final class ExceptionTranslator {
 
     private static final Map<String, ErrorCode> ERROR_CODE_MAP = Map.of(
-            Principal.LOGIN_UQ, ErrorCode.LOGIN_ALREADY_EXISTS,
+            Principal.LOGIN_UQ, ErrorCode.PRINCIPAL_ALREADY_EXISTS,
             Role.ROLE_UQ, ErrorCode.ROLE_ALREADY_EXISTS,
             SigningKey.KEY_SCHEDULE_EXCL, ErrorCode.KEY_SCHEDULE_CONFLICT,
             RoleRule.ROLE_RULE_UQ, ErrorCode.RULE_ALREADY_EXISTS,

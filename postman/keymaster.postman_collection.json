@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "fbf80c91-d382-451b-b0ea-3ffa412460ec",
     "name": "Keymaster API",
-    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются и ротируются в папке «07 · Admin: API-клиенты».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06; папка 07 запускается по необходимости. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
+    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются, получают токен по client credentials и ротируются в папке «07 · Admin: API-клиенты».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06; папка 07 запускается по необходимости. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -1260,7 +1260,7 @@
     },
     {
       "name": "07 · Admin: API-клиенты",
-      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 CLIENT_ALREADY_EXISTS.",
+      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}, а clientId (логин) — в {{clientLogin}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 PRINCIPAL_ALREADY_EXISTS.\n\nClient token: POST /v1/auth/token (OAuth2 client_credentials). Клиент аутентифицируется только через HTTP Basic (client_secret_basic); access_token сохраняется в {{clientAccessToken}}, sub — в {{clientPrincipalId}}, roles из JWT — в {{clientRoles}}. Секрет можно заменить через «Rotate client secret» — старые выпущенные access-токены доживут до истечения expires_in.",
       "item": [
         {
           "name": "Create client",
@@ -1307,7 +1307,89 @@
                   "pm.test('201 Created', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201 && body.id) {",
                   "  pm.collectionVariables.set('targetClientId', body.id);",
+                  "  pm.collectionVariables.set('clientLogin', body.clientId || '');",
                   "  pm.collectionVariables.set('clientSecret', body.clientSecret || '');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Client token (Basic)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "token"
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{clientLogin}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{clientSecret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Client credentials (grant_type=client_credentials), клиент аутентифицируется через HTTP Basic: clientId — {{clientLogin}}, секрет — {{clientSecret}}. Возвращает access_token (JWT) в {{clientAccessToken}}, sub в {{clientPrincipalId}}, roles в {{clientRoles}}. Ответ с Cache-Control: no-store. Администраторский Bearer не отправляется."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Cache-Control: no-store', () => pm.response.to.have.header('Cache-Control', 'no-store'));",
+                  "",
+                  "if (pm.response.code === 200 && body.access_token) {",
+                  "  pm.collectionVariables.set('clientAccessToken', body.access_token);",
+                  "",
+                  "  const decodeBase64 = require('atob');",
+                  "  const segment = body.access_token.split('.')[1];",
+                  "  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');",
+                  "  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');",
+                  "  const claims = JSON.parse(decodeBase64(padded));",
+                  "  pm.collectionVariables.set('clientPrincipalId', claims.sub || '');",
+                  "  pm.collectionVariables.set('clientRoles', (claims.roles || []).join(','));",
+                  "",
+                  "  pm.test('clientAccessToken сохранён в переменную коллекции', () => {",
+                  "    pm.expect(pm.collectionVariables.get('clientAccessToken')).to.eql(body.access_token);",
+                  "  });",
                   "}"
                 ]
               }
@@ -1439,6 +1521,26 @@
     },
     {
       "key": "clientSecret",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clientLogin",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clientAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clientPrincipalId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clientRoles",
       "value": "",
       "type": "string"
     }

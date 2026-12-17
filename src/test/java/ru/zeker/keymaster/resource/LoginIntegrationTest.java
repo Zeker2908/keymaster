@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import java.time.Instant;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.emptyOrNullString;
@@ -52,7 +53,7 @@ class LoginIntegrationTest extends IntegrationTestBase {
     @BeforeEach
     void ensureActiveSigningKey() throws Throwable {
         io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
-                () -> signingKeys.ensureInitialKey(Algorithm.RS256)
+                () -> signingKeys.ensureInitialKey(Algorithm.RS256, Instant.now())
                         .ifNoItem()
                         .after(TIMEOUT)
                         .fail());

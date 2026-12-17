@@ -1,5 +1,6 @@
 package ru.zeker.keymaster.util;
 
+import org.apache.commons.lang3.StringUtils;
 import ru.zeker.keymaster.domain.Consts;
 
 import java.security.MessageDigest;
@@ -47,7 +48,7 @@ public final class EntityTag {
      * наш ETag описывает содержимое модели, а не байтовую идентичность ответа.</p>
      */
     public static boolean matches(String etag, String ifNoneMatch) {
-        if (etag == null || ifNoneMatch == null || ifNoneMatch.isBlank()) {
+        if (etag == null || StringUtils.isBlank(ifNoneMatch)) {
             return false;
         }
 

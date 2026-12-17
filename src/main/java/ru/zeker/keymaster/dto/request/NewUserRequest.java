@@ -30,4 +30,9 @@ public record NewUserRequest(
                 example = "[\"projecta.user\"]")
         List<@NotBlank @Pattern(regexp = Patterns.ROLE_NAME) String> roles
 ) {
+
+    @Override
+    public String toString() {
+        return "NewUserRequest[login=" + login + ", password=***, roles=" + roles + "]";
+    }
 }

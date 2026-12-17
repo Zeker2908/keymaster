@@ -13,6 +13,7 @@ import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.mapper.jwk.JwkMapper;
 import ru.zeker.keymaster.service.key.SigningKeyService;
 
+import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -26,10 +27,12 @@ public class JwksBuilder {
 
     private final Map<Algorithm, JwkMapper> jwkMapperMap;
     private final SigningKeyService signingKeys;
+    private final Clock clock;
 
     public JwksBuilder(
             Instance<JwkMapper> mappers,
-            SigningKeyService signingKeys
+            SigningKeyService signingKeys,
+            Clock clock
     ) {
         this.jwkMapperMap = mappers.stream()
                 .collect(Collectors.toUnmodifiableMap(
@@ -37,10 +40,11 @@ public class JwksBuilder {
                         Function.identity()
                 ));
         this.signingKeys = signingKeys;
+        this.clock = clock;
     }
 
     public Uni<JWKSet> getJwks() {
-        return signingKeys.listPublished()
+        return signingKeys.listPublished(clock.instant())
                 .map(keys -> {
                     validateKeysCount(keys.size());
                     return new JWKSet(

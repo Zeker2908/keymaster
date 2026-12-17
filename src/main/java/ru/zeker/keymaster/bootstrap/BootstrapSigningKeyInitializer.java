@@ -10,6 +10,8 @@ import ru.zeker.keymaster.config.BootstrapConfig;
 import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.service.key.SigningKeyService;
 
+import java.time.Clock;
+
 @Slf4j
 @ApplicationScoped
 @RequiredArgsConstructor
@@ -17,6 +19,7 @@ public class BootstrapSigningKeyInitializer {
 
     private final BootstrapConfig config;
     private final SigningKeyService keys;
+    private final Clock clock;
 
     void onStart(@Observes StartupEvent event) throws Throwable {
         if (!config.signingKey().enabled()) {
@@ -25,7 +28,7 @@ public class BootstrapSigningKeyInitializer {
         }
 
         boolean created = VertxContextSupport.subscribeAndAwait(
-                () -> keys.ensureInitialKey(config.signingKey().algorithm())
+                () -> keys.ensureInitialKey(config.signingKey().algorithm(), clock.instant())
                         .ifNoItem()
                         .after(Consts.SECONDS_30)
                         .fail());

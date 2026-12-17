@@ -15,4 +15,9 @@ public record ResetPasswordRequest(
         @Schema(description = "Новый пароль", implementation = String.class, format = "password")
         char[] newPassword
 ) {
+
+    @Override
+    public String toString() {
+        return "ResetPasswordRequest[oldPassword=***, newPassword=***]";
+    }
 }

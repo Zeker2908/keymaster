@@ -5,11 +5,11 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.config.RefreshConfig;
-import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.entity.RefreshToken;
 import ru.zeker.keymaster.domain.jwt.RefreshTimeline;
+import ru.zeker.keymaster.domain.oauth.ClientSecrets;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.mapper.RefreshTokenMapper;
@@ -242,28 +242,18 @@ public class RefreshTokenService {
     }
 
     private Uni<String> persistNewToken(Function<byte[], RefreshToken> entityFactory) {
-        byte[] rawToken = generateTokenBytes();
-
         try {
-            String token = Consts.BASE64_URL_ENCODER.encodeToString(rawToken);
+            String token = ClientSecrets.generate(random);
             byte[] hash = Secrets.sha256(token.getBytes(StandardCharsets.UTF_8));
 
             RefreshToken entity = entityFactory.apply(hash);
 
             return refreshTokens.persist(entity)
-                    .replaceWith(token)
-                    .eventually(() -> Secrets.wipe(rawToken));
+                    .replaceWith(token);
         } catch (Exception e) {
             log.error("Failed to build refresh token entity", e);
-            Secrets.wipe(rawToken);
             return Uni.createFrom().failure(new KeyMasterException(ErrorCode.INTERNAL_SERVER_ERROR, e));
         }
-    }
-
-    private byte[] generateTokenBytes() {
-        byte[] bytes = new byte[TOKEN_BYTES];
-        random.nextBytes(bytes);
-        return bytes;
     }
 
     private static Uni<Rotation> invalid() {

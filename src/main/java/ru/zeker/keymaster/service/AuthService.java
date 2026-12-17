@@ -24,6 +24,7 @@ import ru.zeker.keymaster.service.key.ActiveKeyResolver;
 import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
 import ru.zeker.keymaster.service.throttle.LoginThrottle;
+import ru.zeker.keymaster.service.throttle.ThrottleTicket;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Clock;
@@ -58,7 +59,7 @@ public class AuthService {
     }
 
     public Uni<TokensResponse> login(Actor actor, LoginRequest request) {
-        LoginThrottle.Ticket ticket;
+        ThrottleTicket ticket;
 
         try {
             ticket = throttle.acquire(actor.clientIp(), request.login());
@@ -135,9 +136,9 @@ public class AuthService {
     }
 
     private Uni<TokensResponse> issueTokens(Subject subject) {
-        return resolver.activeKey()
+        Instant now = clock.instant();
+        return resolver.activeKey(now)
                 .chain(key -> {
-                    Instant now = clock.instant();
                     JWT accessToken = tokenFactory.issue(key, subject, now);
                     return refreshTokens.issue(subject.userId(), now)
                             .map(refreshToken -> TokensResponse.of(
@@ -162,7 +163,7 @@ public class AuthService {
     }
 
     private Uni<TokensResponse> issueAccessToken(Subject subject, String refreshToken, Instant now) {
-        return resolver.activeKey()
+        return resolver.activeKey(now)
                 .map(key -> tokenFactory.issue(key, subject, now))
                 .map(accessToken -> TokensResponse.of(
                         accessToken.serialize(), refreshToken, tokenFactory.ttl()));

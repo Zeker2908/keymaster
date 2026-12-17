@@ -51,7 +51,7 @@ public class BootstrapAdminService {
 
     private boolean isLoginConflict(Throwable failure) {
         return failure instanceof KeyMasterException e
-                && e.getCode() == ErrorCode.LOGIN_ALREADY_EXISTS;
+                && e.getCode() == ErrorCode.PRINCIPAL_ALREADY_EXISTS;
     }
 
     private Uni<Boolean> failIfStillNoAdmin(Throwable failure) {

@@ -16,6 +16,7 @@ import ru.zeker.keymaster.service.key.SigningKeyService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Instant;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.emptyOrNullString;
@@ -38,7 +39,7 @@ class RefreshIntegrationTest extends IntegrationTestBase {
     @BeforeEach
     void ensureActiveSigningKey() throws Throwable {
         io.quarkus.vertx.VertxContextSupport.subscribeAndAwait(
-                () -> signingKeys.ensureInitialKey(Algorithm.RS256)
+                () -> signingKeys.ensureInitialKey(Algorithm.RS256, Instant.now())
                         .ifNoItem()
                         .after(TIMEOUT)
                         .fail());

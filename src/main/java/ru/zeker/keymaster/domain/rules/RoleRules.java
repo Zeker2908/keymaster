@@ -3,9 +3,6 @@ package ru.zeker.keymaster.domain.rules;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Набор правил одной роли. Роль с пустым списком допустима.
- */
 public record RoleRules(String role, List<RuleEndpoint> rules) {
 
     public RoleRules {

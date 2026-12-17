@@ -52,7 +52,7 @@ public final class Secrets {
     }
 
     public static String sha256Hex(String raw) {
-        return sha256Hex(raw.trim().getBytes(StandardCharsets.UTF_8));
+        return sha256Hex(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     public static String sha256Hex(byte[] data) {

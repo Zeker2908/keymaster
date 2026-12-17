@@ -24,7 +24,6 @@ import ru.zeker.keymaster.util.AuditDetails;
 import ru.zeker.keymaster.util.ExceptionTranslator;
 import ru.zeker.keymaster.util.Secrets;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -40,29 +39,22 @@ public class SigningKeyService {
     private final SigningKeyGenerator generator;
     private final KeyLifecycle lifecycle;
     private final SigningKeyMapper mapper;
-    private final Clock clock;
 
-    public Uni<Boolean> ensureInitialKey(Algorithm algorithm) {
+    public Uni<Boolean> ensureInitialKey(Algorithm algorithm, Instant now) {
         return Panache.withSession(signingKeys::existsAny)
                 .chain(exists -> exists
                         ? Uni.createFrom().item(false)
-                        : createKey(Actor.SYSTEM, KeyTimeline.initial(clock.instant()), algorithm, true)
+                        : createKey(Actor.SYSTEM, KeyTimeline.initial(now), algorithm, true)
                         .replaceWith(true))
                 .onFailure(this::isScheduleConflict)
                 .recoverWithUni(this::recheckAfterScheduleConflict);
-    }
-
-    public Uni<Void> createKey(Actor actor, Algorithm algorithm) {
-        return createKey(actor, KeyTimeline.initial(clock.instant()), algorithm, true);
     }
 
     public Uni<Void> createKey(Actor actor, KeyTimeline timeline, Algorithm algorithm) {
         return createKey(actor, timeline, algorithm, false);
     }
 
-    public Uni<SigningKeyMetadata> findActive() {
-        Instant now = clock.instant();
-
+    public Uni<SigningKeyMetadata> findActive(Instant now) {
         return Panache.withSession(() -> signingKeys.findActiveKey(now)
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.SIGNING_UNAVAILABLE))
@@ -77,9 +69,7 @@ public class SigningKeyService {
         );
     }
 
-    public Uni<List<KeyHeader>> listPublished() {
-        Instant now = clock.instant();
-
+    public Uni<List<KeyHeader>> listPublished(Instant now) {
         return Panache.withSession(() -> signingKeys.listPublishedKeys(now))
                 .map(candidates -> {
                     List<KeyHeader> published = candidates.stream()
@@ -110,8 +100,6 @@ public class SigningKeyService {
                 .map(this::encryptKeyPair)
                 .map(pair -> mapper.toEntity(pair, timeline, algorithm))
                 .chain(key -> Panache.withTransaction(() -> persistKey(actor, key)))
-                // 23P01 может всплыть только при коммите: переводим и эту границу,
-                // иначе гонка двух экземпляров уйдёт наверх сырой PersistenceException.
                 .onFailure().transform(ExceptionTranslator::translate)
                 .invoke(() -> log.info("Signing key creation completed successfully"))
                 .onFailure(e -> !(initialKey && isScheduleConflict(e)))

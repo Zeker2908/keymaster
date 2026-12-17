@@ -44,37 +44,36 @@ public class ClientService {
         log.info("Creating API client '{}'", request.clientId());
 
         return Panache.withTransaction(() -> resolveRoles(request.roles())
-                .chain(resolved -> persistClient(actor, request, resolved))
-                .onFailure().transform(this::mapDuplicateClient));
+                .chain(resolved -> persistClient(actor, request, resolved)));
     }
 
     public Uni<ClientSecretResponse> rotateSecret(Actor actor, UUID clientId) {
         log.info("Rotating secret for API client id={}", clientId);
 
         return Panache.withTransaction(() -> principals.lockById(clientId)
-                .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.CLIENT_NOT_FOUND))
-                .chain(principal -> {
-                    if (principal.getKind() != PrincipalKind.CLIENT) {
-                        return Uni.createFrom().failure(new KeyMasterException(ErrorCode.CLIENT_NOT_FOUND));
-                    }
+                        .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.CLIENT_NOT_FOUND))
+                        .chain(principal -> {
+                            if (principal.getKind() != PrincipalKind.CLIENT) {
+                                return Uni.createFrom().failure(new KeyMasterException(ErrorCode.CLIENT_NOT_FOUND));
+                            }
 
-                    String secret = ClientSecrets.generate(random);
-                    String secretHash = ClientSecrets.hash(secret);
+                            String secret = ClientSecrets.generate(random);
+                            String secretHash = ClientSecrets.hash(secret);
 
-                    return credentials.changeSecretHash(clientId, secretHash)
-                            .chain(updated -> {
-                                if (updated == 0) {
-                                    return Uni.createFrom().failure(
-                                            new KeyMasterException(ErrorCode.CLIENT_NOT_FOUND));
-                                }
+                            return credentials.changeSecretHash(clientId, secretHash)
+                                    .chain(updated -> {
+                                        if (updated == 0) {
+                                            return Uni.createFrom().failure(
+                                                    new KeyMasterException(ErrorCode.CLIENT_NOT_FOUND));
+                                        }
 
-                                return audits.recordClient(actor, AuditAction.CLIENT_SECRET_ROTATED,
-                                                principal,
-                                                AuditDetails.clientSecretRotated(principal.getLogin()))
-                                        .replaceWith(new ClientSecretResponse(
-                                                principal.getId(), principal.getLogin(), secret));
-                            });
-                }))
+                                        return audits.recordClient(actor, AuditAction.CLIENT_SECRET_ROTATED,
+                                                        principal,
+                                                        AuditDetails.clientSecretRotated(principal.getLogin()))
+                                                .replaceWith(new ClientSecretResponse(
+                                                        principal.getId(), principal.getLogin(), secret));
+                                    });
+                        }))
                 .invoke(_ -> log.info("Secret rotated for API client id={}", clientId));
     }
 
@@ -96,7 +95,7 @@ public class ClientService {
 
     private Uni<List<Role>> resolveRoles(List<String> requested) {
         if (requested == null || requested.isEmpty()) {
-            return Uni.createFrom().item(List.of());
+            return Uni.createFrom().item(List::of);
         }
 
         for (String roleName : requested) {
@@ -125,11 +124,4 @@ public class ClientService {
                 .replaceWith(role);
     }
 
-    private Throwable mapDuplicateClient(Throwable failure) {
-        if (failure instanceof KeyMasterException exception
-                && exception.getCode() == ErrorCode.LOGIN_ALREADY_EXISTS) {
-            return new KeyMasterException(ErrorCode.CLIENT_ALREADY_EXISTS, failure);
-        }
-        return failure;
-    }
 }

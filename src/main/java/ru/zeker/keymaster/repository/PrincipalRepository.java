@@ -30,7 +30,7 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
             FROM {h-schema}principal p
             JOIN {h-schema}credential c ON c.principal_id = p.id
             WHERE %s
-              AND p.kind = 'USER'
+              AND p.kind = '%s'
               AND p.status = 'ACTIVE'
             """;
 
@@ -57,11 +57,15 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
     }
 
     public Uni<Subject> findSubjectByLogin(String login) {
-        return findSubject(SUBJECT_SQL.formatted("p.login = :login"), "login", login);
+        return findSubject(SUBJECT_SQL.formatted("p.login = :login", "USER"), "login", login);
+    }
+
+    public Uni<Subject> findClientSubjectByLogin(String login) {
+        return findSubject(SUBJECT_SQL.formatted("p.login = :login", "CLIENT"), "login", login);
     }
 
     public Uni<Subject> findSubjectById(UUID id) {
-        return findSubject(SUBJECT_SQL.formatted("p.id = :id"), "id", id);
+        return findSubject(SUBJECT_SQL.formatted("p.id = :id", "USER"), "id", id);
     }
 
     private Uni<Subject> findSubject(String sql, String parameter, Object value) {

@@ -45,6 +45,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Для каждого {@link Algorithm} тест:</p>
  * <ol>
- *   <li>очищает таблицу ключей и вызывает {@link SigningKeyService#ensureInitialKey(Algorithm)}
+ *   <li>очищает таблицу ключей и вызывает {@link SigningKeyService#ensureInitialKey(Algorithm, Instant)}
  *       — тот же путь, который использует bootstrap-инициализатор;</li>
  *   <li>проверяет, что повторный bootstrap не создаёт второй ключ;</li>
  *   <li>проверяет запись в БД: алгоритм, шифрование приватного ключа, nonce и версию мастер-ключа;</li>
@@ -115,9 +116,9 @@ class BootstrapSigningKeyAlgorithmIntegrationTest extends IntegrationTestBase {
     @ParameterizedTest(name = "{0}")
     @EnumSource(Algorithm.class)
     void bootstrapCreatesUsableKeyForAlgorithm(Algorithm algorithm) throws Throwable {
-        assertTrue(run(() -> keys.ensureInitialKey(algorithm)),
+        assertTrue(run(() -> keys.ensureInitialKey(algorithm, Instant.now())),
                 "первый bootstrap должен создать ключ");
-        assertFalse(run(() -> keys.ensureInitialKey(algorithm)),
+        assertFalse(run(() -> keys.ensureInitialKey(algorithm, Instant.now())),
                 "повторный bootstrap не должен создавать второй ключ");
         assertEquals(1L, count("SELECT count(*) AS c FROM keymaster.signing_key"));
 
@@ -159,7 +160,7 @@ class BootstrapSigningKeyAlgorithmIntegrationTest extends IntegrationTestBase {
         assertPublicKeyClass(algorithm, publicKey);
         assertSignatureVerifies(algorithm, privateKey, publicKey);
 
-        List<KeyHeader> published = run(() -> keys.listPublished());
+        List<KeyHeader> published = run(() -> keys.listPublished(Instant.now()));
 
         assertEquals(1, published.size());
         assertEquals(kid, published.getFirst().kid());

@@ -7,8 +7,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum ErrorCode {
 
-    LOGIN_ALREADY_EXISTS(409, "Login already exists"),
-    CLIENT_ALREADY_EXISTS(409, "Client already exists"),
+    PRINCIPAL_ALREADY_EXISTS(409, "Principal already exists"),
     UNKNOWN_ROLE(400, "Unknown role"),
     ROLE_FORBIDDEN(400, "Role is not allowed for API clients"),
     PASSWORD_POLICY_VIOLATION(400, "Password does not meet the policy"),

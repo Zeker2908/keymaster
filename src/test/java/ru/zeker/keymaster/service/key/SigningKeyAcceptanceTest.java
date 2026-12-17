@@ -27,7 +27,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -214,19 +213,14 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
                 .thenReturn(Uni.createFrom().item(all));
         QuarkusMock.installMockForType(mockedRepository, SigningKeyRepository.class);
 
-        Clock clock = mock(Clock.class);
-        when(clock.instant()).thenReturn(
-                base,
-                base.minus(Duration.ofMinutes(150)),
-                base.plus(Duration.ofMinutes(150)));
-        QuarkusMock.installMockForType(clock, Clock.class);
-
         assertEquals(Set.of("planned", "active", "retired"),
-                kids(run(() -> keys.listPublished())), "at base instant");
+                kids(run(() -> keys.listPublished(base))), "at base instant");
         assertEquals(Set.of("retired", "removed", "revoked"),
-                kids(run(() -> keys.listPublished())), "before the first publish");
+                kids(run(() -> keys.listPublished(base.minus(Duration.ofMinutes(150))))),
+                "before the first publish");
         assertEquals(Set.of("pending", "planned", "active", "retired"),
-                kids(run(() -> keys.listPublished())), "after the first rotation");
+                kids(run(() -> keys.listPublished(base.plus(Duration.ofMinutes(150))))),
+                "after the first rotation");
     }
 
     @Test
@@ -316,7 +310,7 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
     // --- helpers ---
 
     private void ensureInitialKey() throws Throwable {
-        run(() -> keys.ensureInitialKey(Algorithm.RS256));
+        run(() -> keys.ensureInitialKey(Algorithm.RS256, Instant.now()));
     }
 
     private String createScheduledKey(KeyTimeline timeline) throws Throwable {

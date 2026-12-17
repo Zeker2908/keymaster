@@ -102,7 +102,7 @@ Identity & Access Service: небольшой сервис аутентифик�
 | `POST /auth/logout`, `POST /auth/logout/all` | Выход и выход из всех сессий | 6 | готово |
 | `POST /auth/web/logout`, `POST /auth/web/logout/all` | Выход для web и из всех сессий | 6 | готово |
 | `POST /auth/password` | Смена собственного пароля | 6 | готово |
-| `POST /auth/token` | Client credentials для API-клиентов | 8 | план |
+| `POST /auth/token` | Client credentials для API-клиентов | 8 | готово |
 | `GET /jwks` | Публичные ключи для гейтвея | 4 | готово |
 
 Границы путей: `/admin/users` — создание пользователя и сброс пароля, `/admin/clients` — создание API-клиента и ротация секрета, `/admin/principals` — общие операции (список, получение, роли и статус) над пользователями и API-клиентами.
@@ -133,7 +133,7 @@ Identity & Access Service: небольшой сервис аутентифик�
 | 5  | Логин, access-токен, защита от перебора                                                          | план        |
 | 6  | Refresh, reuse detection, logout; блокировка и смена пароля. Чекпоинт: Keycloak в стенде заменён | план        |
 | 7  | Роли и правила: схема, валидатор путей, `/rules`, аудит                                          | план        |
-| 8  | API-клиенты (client credentials)                                                                 | план        |
+| 8  | API-клиенты (client credentials)                                                                 | готово      |
 | 9  | Ротация ключей в рабочем режиме                                                                  | план        |
 | 10 | Финал: интеграция в стенд, smoke, k6, hardening                                                  | план        |
 | 11 | TOTP (опционально)                                                                               | после 10    |
@@ -169,6 +169,7 @@ export JWT_ISSUER_MASTER=http://keymaster JWT_AUDIENCE=gatekeeper
 | `KEYMASTER_MASTER_KEY`                                                             | Мастер-ключ шифрования приватных ключей, 32 байта в base64 (с этапа 3)                                                                                                                              |
 | `KEYMASTER_AUTH_LOGIN_IP_LIMIT_ENABLED`                                            | IP-лимиты входа (`keymaster.auth.login.ip-limit.enabled`, по умолчанию `true`); отключать для нагрузочных тестов с одного IP                                                                        |
 | `KEYMASTER_AUTH_LOGIN_*_LIMIT_MAX_ATTEMPTS`, `KEYMASTER_AUTH_LOGIN_*_LIMIT_WINDOW` | Пороги троттлинга входа (`keymaster.auth.login.*-limit.*`): IP 30/1 мин, логин 50/15 мин, пара IP+логин 5/5 мин                                                                                     |
+| `KEYMASTER_AUTH_TOKEN_*_LIMIT_MAX_ATTEMPTS`, `KEYMASTER_AUTH_TOKEN_*_LIMIT_WINDOW` | Пороги троттлинга `/auth/token` (`keymaster.auth.token.*-limit.*`): IP 30/1 мин и пара IP+client_id 5/5 мин; `KEYMASTER_AUTH_TOKEN_IP_LIMIT_ENABLED` отключает IP-лимит |
 
 Значений по умолчанию для секретов в `%prod` нет: без них сервис не стартует.
 

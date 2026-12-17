@@ -37,43 +37,18 @@ public final class ClientSecrets {
         if (secret == null) {
             throw new IllegalArgumentException("Client secret must not be null");
         }
-        return Secrets.sha256Hex(secret.getBytes(StandardCharsets.UTF_8));
+        return Secrets.sha256Hex(secret);
     }
 
-    /**
-     * Проверяет секрет по сохранённому SHA-256 хэшу за постоянное время.
-     *
-     * <p>Формат секрета проверяется до вычисления хэша: заведомо некорректная
-     * строка не попадает в хэширование. Порядок аргументов (хэш, секрет) и
-     * обратный (секрет, хэш) распознаётся по формату.</p>
-     */
     public static boolean verify(String expectedHash, String rawSecret) {
-        String hash;
-        String secret;
-
-        if (isHash(expectedHash) && !isHash(rawSecret)) {
-            hash = expectedHash;
-            secret = rawSecret;
-        } else if (isHash(rawSecret) && !isHash(expectedHash)) {
-            secret = expectedHash;
-            hash = rawSecret;
-        } else {
-            hash = expectedHash;
-            secret = rawSecret;
-        }
-
-        if (!isValidFormat(secret) || !isHash(hash)) {
+        if (!isValidFormat(rawSecret) || !isHash(expectedHash)) {
             return false;
         }
 
-        byte[] actual = hash(secret).getBytes(StandardCharsets.US_ASCII);
-        byte[] expected = hash.getBytes(StandardCharsets.US_ASCII);
-        try {
-            return Secrets.constantTimeEquals(actual, expected);
-        } finally {
-            Secrets.wipe(actual);
-            Secrets.wipe(expected);
-        }
+        byte[] actual = hash(rawSecret).getBytes(StandardCharsets.US_ASCII);
+        byte[] expected = expectedHash.getBytes(StandardCharsets.US_ASCII);
+
+        return Secrets.constantTimeEquals(actual, expected);
     }
 
     public static boolean isValidFormat(String secret) {

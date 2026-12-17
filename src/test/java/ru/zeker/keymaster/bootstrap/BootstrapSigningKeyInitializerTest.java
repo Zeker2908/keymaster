@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,7 +52,7 @@ class BootstrapSigningKeyInitializerTest extends IntegrationTestBase {
         String createdAtBefore = singleKeyCreatedAt();
 
         boolean created = VertxContextSupport.subscribeAndAwait(() ->
-                keys.ensureInitialKey(Algorithm.RS256)
+                keys.ensureInitialKey(Algorithm.RS256, Instant.now())
                         .ifNoItem()
                         .after(TIMEOUT)
                         .fail());
@@ -77,7 +78,7 @@ class BootstrapSigningKeyInitializerTest extends IntegrationTestBase {
                     start.await();
                     try {
                         return VertxContextSupport.subscribeAndAwait(() ->
-                                keys.ensureInitialKey(Algorithm.RS256)
+                                keys.ensureInitialKey(Algorithm.RS256, Instant.now())
                                         .ifNoItem()
                                         .after(Duration.ofSeconds(60))
                                         .fail());

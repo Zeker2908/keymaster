@@ -6,8 +6,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
-import jakarta.ws.rs.FormParam;
-import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -26,6 +24,8 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.context.RequestContext;
+import ru.zeker.keymaster.domain.oauth.TokenRequest;
+import ru.zeker.keymaster.domain.oauth.TokenRequestParser;
 import ru.zeker.keymaster.dto.request.LoginRequest;
 import ru.zeker.keymaster.dto.request.RefreshRequest;
 import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
@@ -34,11 +34,13 @@ import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.dto.response.WebTokenResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
+import ru.zeker.keymaster.exception.OAuth2Exception;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.exception.dto.OAuth2ErrorResponse;
 import ru.zeker.keymaster.service.AuthService;
 import ru.zeker.keymaster.service.CookieService;
 import ru.zeker.keymaster.service.PrincipalService;
+import ru.zeker.keymaster.service.TokenService;
 
 import java.util.Optional;
 
@@ -52,6 +54,7 @@ public class AuthResource {
     private final AuthService auth;
     private final CookieService cookies;
     private final PrincipalService principals;
+    private final TokenService tokens;
     private final RequestContext context;
 
     @POST
@@ -115,16 +118,15 @@ public class AuthResource {
 
     @POST
     @Path("/token")
-    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    @Consumes(MediaType.WILDCARD)
     @Operation(
-            summary = "Client credentials (не реализовано)",
-            description = "Заглушка для выдачи токена API-клиенту. "
-                    + "Будет реализовано на этапе API-клиентов.",
-            deprecated = true
+            summary = "Client credentials",
+            description = "Выдаёт access-токен API-клиенту по grant_type=client_credentials. "
+                    + "Клиент аутентифицируется только через HTTP Basic (client_secret_basic)."
     )
     @APIResponse(
             responseCode = "200",
-            description = "Токены выданы",
+            description = "Токен выдан",
             content = @Content(schema = @Schema(implementation = OAuth2Response.class))
     )
     @APIResponse(
@@ -137,14 +139,28 @@ public class AuthResource {
             description = "Ошибка аутентификации клиента",
             content = @Content(schema = @Schema(implementation = OAuth2ErrorResponse.class))
     )
-    public Uni<Response> loginBySecret(
-            @HeaderParam(HttpHeaders.AUTHORIZATION) String authorization,
-            @FormParam("grant_type") String grantType,
-            @FormParam("client_id") String bodyClientId,
-            @FormParam("client_secret") String bodyClientSecret,
-            @FormParam("scope") String scope) {
-        // TODO:
-        return null;
+    @APIResponse(
+            responseCode = "429",
+            description = "Слишком много попыток получения токена",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    public Uni<Response> loginBySecret(@Context HttpHeaders headers, String body) {
+        TokenRequest request;
+        try {
+            request = TokenRequestParser.parse(
+                    headers.getHeaderString(HttpHeaders.CONTENT_TYPE),
+                    headers.getRequestHeader(HttpHeaders.AUTHORIZATION),
+                    body
+            );
+        } catch (OAuth2Exception e) {
+            return Uni.createFrom().failure(e);
+        }
+
+        return tokens.issue(context.actor(), request)
+                .map(tokenResponse -> Response.ok(tokenResponse)
+                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
+                        .header("Pragma", "no-cache")
+                        .build());
     }
 
     @POST

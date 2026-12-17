@@ -16,4 +16,9 @@ public record LoginRequest(
         @Schema(description = "Пароль", implementation = String.class, format = "password")
         char[] password
 ) {
+
+    @Override
+    public String toString() {
+        return "LoginRequest[login=" + login + ", password=***]";
+    }
 }

@@ -4,8 +4,6 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import ru.zeker.keymaster.domain.entity.Credential;
 import ru.zeker.keymaster.domain.entity.Principal;
-import ru.zeker.keymaster.domain.entity.PrincipalRole;
-import ru.zeker.keymaster.domain.entity.PrincipalRoleId;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.dto.request.NewClientRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
@@ -53,12 +51,6 @@ public interface PrincipalMapper {
     @Mapping(target = "clientSecret", source = "clientSecret")
     ClientResponse toClientResponse(Principal principal, List<Role> roles, String clientSecret);
 
-    @Mapping(target = "id", expression = "java(toId(principal, role))")
-    @Mapping(target = "principal", source = "principal")
-    @Mapping(target = "role", source = "role")
-    @Mapping(target = "assignedAt", ignore = true)
-    PrincipalRole toPrincipalRole(Principal principal, Role role);
-
     @Mapping(target = "principalId", source = "principal.id")
     @Mapping(target = "principal", source = "principal")
     @Mapping(target = "secretHash", source = "secretHash")
@@ -67,7 +59,4 @@ public interface PrincipalMapper {
 
     RoleResponse toRoleResponse(Role role);
 
-    default PrincipalRoleId toId(Principal principal, Role role) {
-        return new PrincipalRoleId(principal.getId(), role.getId());
-    }
 }

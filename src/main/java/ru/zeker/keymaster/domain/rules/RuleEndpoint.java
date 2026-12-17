@@ -2,9 +2,6 @@ package ru.zeker.keymaster.domain.rules;
 
 import java.util.Objects;
 
-/**
- * Разрешённый эндпоинт: HTTP-метод плюс шаблон пути.
- */
 public record RuleEndpoint(RuleMethod method, PathPattern path) {
 
     public RuleEndpoint {
