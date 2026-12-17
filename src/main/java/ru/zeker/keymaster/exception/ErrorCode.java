@@ -1,0 +1,43 @@
+package ru.zeker.keymaster.exception;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+@Getter
+@RequiredArgsConstructor
+public enum ErrorCode {
+
+    LOGIN_ALREADY_EXISTS(409, "Login already exists"),
+    CLIENT_ALREADY_EXISTS(409, "Client already exists"),
+    UNKNOWN_ROLE(400, "Unknown role"),
+    ROLE_FORBIDDEN(400, "Role is not allowed for API clients"),
+    PASSWORD_POLICY_VIOLATION(400, "Password does not meet the policy"),
+    SERVICE_OVERLOADED(503, "Service capacity exceeded"),
+    UNAUTHORIZED(401, "Authentication required"),
+    INVALID_CREDENTIALS(401, "Invalid login or password"),
+    INVALID_REFRESH_TOKEN(401, "Invalid refresh token"),
+    FORBIDDEN(403, "Admin role required"),
+    USER_NOT_FOUND(404, "User not found"),
+    CLIENT_NOT_FOUND(404, "Client not found"),
+    PRINCIPAL_NOT_FOUND(404, "Principal not found"),
+    ROLE_NOT_FOUND(404, "Role not found"),
+    LAST_ADMIN(409, "Cannot revoke the last active administrator role"),
+    ROLE_NOT_REVOCABLE(409, "Role cannot be revoked"),
+    ROLE_ALREADY_EXISTS(409, "Role already exists"),
+    INVALID_RULE(400, "Invalid rule"),
+    RULE_NOT_FOUND(404, "Rule not found"),
+    RULE_ALREADY_EXISTS(409, "Rule already exists"),
+    RULE_PROTECTED(409, "Rule is protected"),
+    ROLE_PROTECTED(409, "Role rules are protected"),
+    RULES_UNAVAILABLE(503, "Rules are temporarily unavailable"),
+    KEY_DECRYPTION_FAILED(500, "Unable to decrypt key"),
+    KEY_SCHEDULE_CONFLICT(409, "Signing key schedule conflicts with an existing key"),
+    JWK_UNAVAILABLE(503, "JWKS is temporarily unavailable"),
+    KEY_NOT_FOUND(404, "Signing key not found"),
+    SIGNING_UNAVAILABLE(503, "Signing key unavailable"),
+    TOO_MANY_REQUESTS(429, "Too many requests, try later"),
+    INTERNAL_SERVER_ERROR(500, "Internal server error");
+
+    private final int status;
+    private final String defaultMessage;
+}

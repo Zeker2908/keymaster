@@ -1,0 +1,19 @@
+package ru.zeker.keymaster.dto.request;
+
+import io.quarkus.runtime.annotations.RegisterForReflection;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+
+@RegisterForReflection
+@Schema(description = "Учётные данные для входа")
+public record LoginRequest(
+        @NotBlank
+        @Size(max = 32)
+        @Schema(description = "Логин пользователя", example = "admin")
+        String login,
+
+        @Schema(description = "Пароль", implementation = String.class, format = "password")
+        char[] password
+) {
+}

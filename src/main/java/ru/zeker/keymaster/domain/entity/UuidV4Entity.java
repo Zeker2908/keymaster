@@ -1,0 +1,24 @@
+package ru.zeker.keymaster.domain.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Id;
+import jakarta.persistence.MappedSuperclass;
+import lombok.Setter;
+import org.hibernate.annotations.UuidGenerator;
+
+import java.util.UUID;
+
+@Setter
+@MappedSuperclass
+public abstract class UuidV4Entity extends AbstractEntity {
+
+    @Id
+    @UuidGenerator(style = UuidGenerator.Style.RANDOM)
+    @Column(nullable = false, updatable = false)
+    private UUID id;
+
+    @Override
+    public UUID getId() {
+        return id;
+    }
+}

@@ -1,0 +1,1446 @@
+{
+  "info": {
+    "_postman_id": "fbf80c91-d382-451b-b0ea-3ffa412460ec",
+    "name": "Keymaster API",
+    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются и ротируются в папке «07 · Admin: API-клиенты».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06; папка 07 запускается по необходимости. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "01 · Auth (вход и токен)",
+      "description": "Вход через gateway. Тест-скрипт логина кладёт accessToken и refreshToken в переменные коллекции, декодирует JWT в userId/userRoles.\n\nДальше все защищённые запросы берут токен из {{accessToken}} (collection-level Bearer auth).",
+      "item": [
+        {
+          "name": "Login (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{login}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Публичный эндпоинт. На успехе {{accessToken}}, {{refreshToken}}, {{userId}} и {{userRoles}} обновляются автоматически."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "",
+                  "if (pm.response.code === 200 && body.accessToken) {",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "  if (body.refreshToken) {",
+                  "    pm.collectionVariables.set('refreshToken', body.refreshToken);",
+                  "  }",
+                  "",
+                  "  // JWT payload -> userId/userRoles, чтобы не копировать значения руками.",
+                  "  const decodeBase64 = require('atob');",
+                  "  const segment = body.accessToken.split('.')[1];",
+                  "  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');",
+                  "  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');",
+                  "  const claims = JSON.parse(decodeBase64(padded));",
+                  "  pm.collectionVariables.set('userId', claims.sub || '');",
+                  "  pm.collectionVariables.set('userRoles', (claims.roles || []).join(','));",
+                  "",
+                  "  pm.test('accessToken сохранён в переменную коллекции', () => {",
+                  "    pm.expect(pm.collectionVariables.get('accessToken')).to.eql(body.accessToken);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login web (refresh-cookie)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/web/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "web",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{login}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "refresh-токен приходит в HttpOnly cookie, Postman сохранит её в cookie jar. Cookie ставится с флагом Secure; по http она работает на localhost."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "",
+                  "if (pm.response.code === 200 && body.accessToken) {",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "  if (body.refreshToken) {",
+                  "    pm.collectionVariables.set('refreshToken', body.refreshToken);",
+                  "  }",
+                  "",
+                  "  // JWT payload -> userId/userRoles, чтобы не копировать значения руками.",
+                  "  const decodeBase64 = require('atob');",
+                  "  const segment = body.accessToken.split('.')[1];",
+                  "  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');",
+                  "  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');",
+                  "  const claims = JSON.parse(decodeBase64(padded));",
+                  "  pm.collectionVariables.set('userId', claims.sub || '');",
+                  "  pm.collectionVariables.set('userRoles', (claims.roles || []).join(','));",
+                  "",
+                  "  pm.test('accessToken сохранён в переменную коллекции', () => {",
+                  "    pm.expect(pm.collectionVariables.get('accessToken')).to.eql(body.accessToken);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Admin: пользователи и принципалы",
+      "description": "Требуется роль admin. Создание пользователя и сброс его пароля — /admin/users; общие операции (список, получение, роли, блокировка) для пользователей и API-клиентов — /admin/principals. Роль account назначается пользователю автоматически при создании.\n\n«Create user» кладёт id нового принципала в {{targetPrincipalId}} — остальные запросы папки работают с ним. Для API-клиентов используйте папку «07 · Admin: API-клиенты».",
+      "item": [
+        {
+          "name": "List principals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "principals"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Возвращает страницу всех принципалов: и пользователей, и API-клиентов. Поле login содержит логин пользователя или идентификатор API-клиента."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{newUserLogin}}\",\n  \"password\": \"{{newUserPassword}}\",\n  \"roles\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Логин: 3–32 символа [a-z0-9._-]. Пароль обязан проходить политику: >= 15 символов, буква, цифра, спецсимвол."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('targetPrincipalId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get principal",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "principals",
+                "{{targetPrincipalId}}"
+              ]
+            },
+            "description": "Возвращает принципала ({{targetPrincipalId}}): пользователя или API-клиента и его роли."
+          },
+          "response": []
+        },
+        {
+          "name": "Assign role",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/roles/{{roleName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "principals",
+                "{{targetPrincipalId}}",
+                "roles",
+                "{{roleName}}"
+              ]
+            },
+            "description": "Идемпотентно назначает роль принципалу (пользователю или API-клиенту) по /admin/principals/{id}/roles/{role}. Роль должна существовать — создайте её в папке «03 · Admin: роли и правила». API-клиенту роли admin и account запрещены (400 ROLE_FORBIDDEN)."
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke role",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/roles/{{roleName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "principals",
+                "{{targetPrincipalId}}",
+                "roles",
+                "{{roleName}}"
+              ]
+            },
+            "description": "Снимает роль с принципала (пользователя или API-клиента). Роль account и последнюю роль admin снять нельзя (409)."
+          },
+          "response": []
+        },
+        {
+          "name": "Disable principal",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/disable",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "principals",
+                "{{targetPrincipalId}}",
+                "disable"
+              ]
+            },
+            "description": "Переводит пользователя или API-клиента в DISABLED; пользователю дополнительно отзывает refresh-сессии. Последнего активного admin заблокировать нельзя."
+          },
+          "response": []
+        },
+        {
+          "name": "Enable principal",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/principals/{{targetPrincipalId}}/enable",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "principals",
+                "{{targetPrincipalId}}",
+                "enable"
+              ]
+            },
+            "description": "Переводит пользователя или API-клиента в ACTIVE."
+          },
+          "response": []
+        },
+        {
+          "name": "Reset user password",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/users/{{targetPrincipalId}}/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "users",
+                "{{targetPrincipalId}}",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"oldPassword\": \"not-used\",\n  \"newPassword\": \"{{newUserPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Админский сброс пароля пользователя. Клиенту этот путь недоступен (404 USER_NOT_FOUND) — для клиента используйте ротацию секрета. oldPassword для валидации обязателен, но не проверяется."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 · Admin: роли и правила",
+      "description": "Управление RBAC-правилами. Сначала выполните «Create role» ({{roleName}}), иначе «Add role rule» вернёт 404.\n\nРоли admin/account и системные правила защищены — для них будет 409.",
+      "item": [
+        {
+          "name": "Create role",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{roleName}}\",\n  \"description\": \"Роль для тестов Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Имя роли: 1–64 символа [a-z0-9._-]."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List role rules",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles/{{roleName}}/rules",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles",
+                "{{roleName}}",
+                "rules"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add role rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles/{{roleName}}/rules",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles",
+                "{{roleName}}",
+                "rules"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"GET\",\n  \"path\": \"/api/keymaster/v1/projects/**\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Тест-скрипт сохраняет id правила в {{ruleId}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('ruleId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete role rule",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles/{{roleName}}/rules/{{ruleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles",
+                "{{roleName}}",
+                "rules",
+                "{{ruleId}}"
+              ]
+            },
+            "description": "Системные правила роли удалить нельзя."
+          },
+          "response": []
+        },
+        {
+          "name": "List public rules",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/rules/public",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "rules",
+                "public"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add public rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/rules/public",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "rules",
+                "public"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"GET\",\n  \"path\": \"/api/keymaster/v1/public/ping\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Тест-скрипт сохраняет id правила в {{publicRuleId}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('publicRuleId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete public rule",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/rules/public/{{publicRuleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "rules",
+                "public",
+                "{{publicRuleId}}"
+              ]
+            },
+            "description": "Системные публичные правила удалить нельзя."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 · Keymaster напрямую (отладка)",
+      "description": "Запросы идут в keymaster по {{keymasterUrl}} (localhost:8082), минуя gateway. Нужны для health/диагностики: через gateway эти пути закрыты (401).\n\nАдминские вызовы напрямую требуют заголовки гейтвея: x-user-id: {{userId}} и x-user-roles: {{userRoles}}.",
+      "item": [
+        {
+          "name": "Health: ready",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/q/health/ready",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "q",
+                "health",
+                "ready"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Health: live",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/q/health/live",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "q",
+                "health",
+                "live"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Health: started",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/q/health/started",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "q",
+                "health",
+                "started"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rules document for gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/v1/rules",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "rules"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Внутренний эндпоинт для гейтвея, без аутентификации. Публикуется только внутри compose-сети."
+          },
+          "response": []
+        },
+        {
+          "name": "JWKS",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/v1/jwks",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "jwks"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Публичные ключи подписи, без аутентификации."
+          },
+          "response": []
+        },
+        {
+          "name": "Swagger UI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/q/swagger-ui",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "q",
+                "swagger-ui"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Нужен KEYMASTER_OPENAPI_ENABLED=true."
+          },
+          "response": []
+        },
+        {
+          "name": "OpenAPI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keymasterUrl}}/api/keymaster/q/openapi",
+              "host": [
+                "{{keymasterUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "q",
+                "openapi"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Нужен KEYMASTER_OPENAPI_ENABLED=true."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 · Gateway health",
+      "description": "Самопроверка гейтвея (distroless, без shell — healthcheck в compose вызывает gatekeeper healthcheck).",
+      "item": [
+        {
+          "name": "Gateway: live",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Gateway: ready",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 · Сессии (осторожно)",
+      "description": "⚠️ Эти запросы завершают сессии и меняют пароль. По умолчанию пароль меняется на то же значение ({{password}}), но все refresh-сессии отзываются.",
+      "item": [
+        {
+          "name": "Refresh tokens",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Ротация refresh-токена: старый становится недействительным, новые значения попадают в {{accessToken}}/{{refreshToken}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "",
+                  "if (pm.response.code === 200 && body.accessToken) {",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "  if (body.refreshToken) {",
+                  "    pm.collectionVariables.set('refreshToken', body.refreshToken);",
+                  "  }",
+                  "",
+                  "  // JWT payload -> userId/userRoles, чтобы не копировать значения руками.",
+                  "  const decodeBase64 = require('atob');",
+                  "  const segment = body.accessToken.split('.')[1];",
+                  "  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');",
+                  "  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');",
+                  "  const claims = JSON.parse(decodeBase64(padded));",
+                  "  pm.collectionVariables.set('userId', claims.sub || '');",
+                  "  pm.collectionVariables.set('userRoles', (claims.roles || []).join(','));",
+                  "",
+                  "  pm.test('accessToken сохранён в переменную коллекции', () => {",
+                  "    pm.expect(pm.collectionVariables.get('accessToken')).to.eql(body.accessToken);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh web (cookie)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/web/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "web",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Берёт refresh-токен из cookie и ротирует её."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "",
+                  "if (pm.response.code === 200 && body.accessToken) {",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "  if (body.refreshToken) {",
+                  "    pm.collectionVariables.set('refreshToken', body.refreshToken);",
+                  "  }",
+                  "",
+                  "  // JWT payload -> userId/userRoles, чтобы не копировать значения руками.",
+                  "  const decodeBase64 = require('atob');",
+                  "  const segment = body.accessToken.split('.')[1];",
+                  "  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');",
+                  "  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');",
+                  "  const claims = JSON.parse(decodeBase64(padded));",
+                  "  pm.collectionVariables.set('userId', claims.sub || '');",
+                  "  pm.collectionVariables.set('userRoles', (claims.roles || []).join(','));",
+                  "",
+                  "  pm.test('accessToken сохранён в переменную коллекции', () => {",
+                  "    pm.expect(pm.collectionVariables.get('accessToken')).to.eql(body.accessToken);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Отзывает переданный refresh-токен и очищает {{refreshToken}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.unset('refreshToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout all",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/logout/all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "logout",
+                "all"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Отзывает все сессии пользователя."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.unset('refreshToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout web",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/web/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "web",
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Отзывает refresh-токен из cookie и очищает её."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.unset('accessToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout all web",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/web/logout/all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "web",
+                "logout",
+                "all"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.unset('accessToken');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change own password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/auth/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "auth",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"oldPassword\": \"{{password}}\",\n  \"newPassword\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Меняет пароль текущего пользователя (нужна роль account) и отзывает все его refresh-сессии. Чтобы реально сменить пароль, поменяйте newPassword и переменную {{password}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.unset('accessToken');",
+                  "pm.collectionVariables.unset('refreshToken');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 · Admin: API-клиенты",
+      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 CLIENT_ALREADY_EXISTS.",
+      "item": [
+        {
+          "name": "Create client",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{newClientId}}\",\n  \"roles\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Создаёт API-клиента. clientId: 3–32 символа [a-z0-9._-]; roles необязательны, account автоматически не добавляется, admin/account запрещены. Секрет возвращается один раз с Cache-Control: no-store."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201 && body.id) {",
+                  "  pm.collectionVariables.set('targetClientId', body.id);",
+                  "  pm.collectionVariables.set('clientSecret', body.clientSecret || '');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rotate client secret",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/clients/{{targetClientId}}/secret",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "clients",
+                "{{targetClientId}}",
+                "secret"
+              ]
+            },
+            "description": "Ротирует секрет API-клиента и возвращает новый clientSecret один раз с Cache-Control: no-store. Для неизвестного id или не-CLIENT — 404 CLIENT_NOT_FOUND."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && body.clientSecret) {",
+                  "  pm.collectionVariables.set('clientSecret', body.clientSecret);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "keymasterUrl",
+      "value": "http://localhost:8082",
+      "type": "string"
+    },
+    {
+      "key": "login",
+      "value": "admin",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "ChangeMe-Stand-2026!",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userRoles",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "targetPrincipalId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newUserLogin",
+      "value": "postman.user",
+      "type": "string"
+    },
+    {
+      "key": "newUserPassword",
+      "value": "Test-Password-2026!",
+      "type": "string"
+    },
+    {
+      "key": "roleName",
+      "value": "projecta.user",
+      "type": "string"
+    },
+    {
+      "key": "ruleId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "publicRuleId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newClientId",
+      "value": "postman.client",
+      "type": "string"
+    },
+    {
+      "key": "targetClientId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clientSecret",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
