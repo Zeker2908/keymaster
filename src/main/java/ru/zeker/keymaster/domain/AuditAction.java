@@ -14,6 +14,8 @@ public enum AuditAction {
     ROLE_CREATED("role.created"),
     ROLE_ASSIGNED("role.assigned"),
     ROLE_REVOKED("role.revoked"),
+    DELEGATION_ADDED("delegation.added"),
+    DELEGATION_REMOVED("delegation.removed"),
     ROLE_RULE_ADDED("role_rule.added"),
     ROLE_RULE_REMOVED("role_rule.removed"),
     PUBLIC_RULE_ADDED("public_rule.added"),

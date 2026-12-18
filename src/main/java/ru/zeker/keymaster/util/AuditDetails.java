@@ -45,6 +45,13 @@ public final class AuditDetails {
         return Map.of("role", role.getName());
     }
 
+    public static Map<String, Object> delegation(String managerRole, String assignableRole) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("manager", managerRole);
+        details.put("assignable", assignableRole);
+        return details;
+    }
+
     public static Map<String, Object> roleRule(String roleName, RuleEndpoint rule, boolean adminPath) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("role", roleName);

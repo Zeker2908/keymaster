@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "fbf80c91-d382-451b-b0ea-3ffa412460ec",
     "name": "Keymaster API",
-    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются, получают токен по client credentials и ротируются в папке «07 · Admin: API-клиенты».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06; папка 07 запускается по необходимости. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
+    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются, получают токен по client credentials и ротируются в папке «07 · Admin: API-клиенты».\n6. Делегации ролей (какие роли регистратор вправе назначать при создании пользователя) настраиваются в папке «08 · Admin: делегации ролей».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06; папки 07 и 08 запускаются по необходимости. Папка 06 разлогинивает и меняет пароль — запускайте её осознанно.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -167,7 +167,7 @@
     },
     {
       "name": "02 · Admin: пользователи и принципалы",
-      "description": "Требуется роль admin. Создание пользователя и сброс его пароля — /admin/users; общие операции (список, получение, роли, блокировка) для пользователей и API-клиентов — /admin/principals. Роль account назначается пользователю автоматически при создании.\n\n«Create user» кладёт id нового принципала в {{targetPrincipalId}} — остальные запросы папки работают с ним. Для API-клиентов используйте папку «07 · Admin: API-клиенты».",
+      "description": "Требуется роль admin, кроме «Create user»: этот путь доступен и регистратору без admin, если его ролям делегированы нужные роли (папка «08 · Admin: делегации ролей»).\n\nСоздание пользователя и сброс его пароля — /admin/users; общие операции (список, получение, роли, блокировка) для пользователей и API-клиентов — /admin/principals. Роль account назначается пользователю автоматически при создании.\n\n«Create user» кладёт id нового принципала в {{targetPrincipalId}} — остальные запросы папки работают с ним. Для API-клиентов используйте папку «07 · Admin: API-клиенты».",
       "item": [
         {
           "name": "List principals",
@@ -244,7 +244,7 @@
                 }
               }
             },
-            "description": "Логин: 3–32 символа [a-z0-9._-]. Пароль обязан проходить политику: >= 15 символов, буква, цифра, спецсимвол."
+            "description": "Логин: 3–32 символа [a-z0-9._-]. Пароль обязан проходить политику: >= 15 символов, буква, цифра, спецсимвол.\n\nАдмин может назначать любые роли без лимита. Регистратор без admin — только роли, делегированные его ролям: нет делегаций — 403 FORBIDDEN, запрошена неделегированная роль — 403 ROLE_NOT_DELEGATED. Для не-админов действуют лимиты 30/мин и 2000/день на x-user-id (429 с Retry-After), а конфликт логина возвращает 409 LOGIN_ALREADY_EXISTS вместо PRINCIPAL_ALREADY_EXISTS."
           },
           "response": [],
           "event": [
@@ -425,7 +425,7 @@
     },
     {
       "name": "03 · Admin: роли и правила",
-      "description": "Управление RBAC-правилами. Сначала выполните «Create role» ({{roleName}}), иначе «Add role rule» вернёт 404.\n\nРоли admin/account и системные правила защищены — для них будет 409.",
+      "description": "Управление RBAC-правилами. Сначала выполните «Create role» ({{roleName}}), иначе «Add role rule» вернёт 404.\n\nРоли admin/account и системные правила защищены — для них будет 409. Если правило админ-пути добавляют роли, которая уже делегирована регистратору, правило принимается, но в лог пишется WARN (см. папку 08).",
       "item": [
         {
           "name": "Create role",
@@ -1436,6 +1436,122 @@
           ]
         }
       ]
+    },
+    {
+      "name": "08 · Admin: делегации ролей",
+      "description": "Требуется роль admin. Делегация разрешает управляющей роли (регистратору) назначать указанную роль через POST /admin/users, не выдавая ей admin.\n\nПеред запуском создайте обе роли в папке «03 · Admin: роли и правила» (Create role): {{delegationManagerRole}} и {{delegationAssignableRole}}. Мутации идемпотентны и отвечают 204.\n\nОбе роли должны существовать (404 ROLE_NOT_FOUND). Системные роли admin и account запрещены (409 ROLE_PROTECTED). Самоделегация и цепочки запрещены (409 DELEGATION_CHAIN). Роль с правилом на защищённый админ-путь делегировать нельзя (409 DELEGATION_UNSAFE). Делегации не транзитивны.",
+      "item": [
+        {
+          "name": "List delegated roles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles/{{delegationManagerRole}}/delegations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles",
+                "{{delegationManagerRole}}",
+                "delegations"
+              ]
+            },
+            "description": "Возвращает роли, которые {{delegationManagerRole}} вправе назначать: массив объектов {name}. 404 ROLE_NOT_FOUND — роли нет; 409 ROLE_PROTECTED — роль admin/account."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('ответ — массив ролей', () => pm.expect(pm.response.json()).to.be.an('array'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add delegation",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles/{{delegationManagerRole}}/delegations/{{delegationAssignableRole}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles",
+                "{{delegationManagerRole}}",
+                "delegations",
+                "{{delegationAssignableRole}}"
+              ]
+            },
+            "description": "Идемпотентно разрешает {{delegationManagerRole}} назначать {{delegationAssignableRole}}. 404 — одна из ролей не найдена; 409 ROLE_PROTECTED — admin/account; 409 DELEGATION_CHAIN — самоделегация или цепочка (роль уже менеджер/назначаемая); 409 DELEGATION_UNSAFE — у назначаемой роли есть правило на защищённый админ-путь."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove delegation",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/keymaster/v1/admin/roles/{{delegationManagerRole}}/delegations/{{delegationAssignableRole}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "keymaster",
+                "v1",
+                "admin",
+                "roles",
+                "{{delegationManagerRole}}",
+                "delegations",
+                "{{delegationAssignableRole}}"
+              ]
+            },
+            "description": "Идемпотентно запрещает {{delegationManagerRole}} назначать {{delegationAssignableRole}}. 404 — одна из ролей не найдена; 409 ROLE_PROTECTED — admin/account. Уже созданные пользователи свои роли сохраняют."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
@@ -1542,6 +1658,16 @@
     {
       "key": "clientRoles",
       "value": "",
+      "type": "string"
+    },
+    {
+      "key": "delegationManagerRole",
+      "value": "projecta.registrar",
+      "type": "string"
+    },
+    {
+      "key": "delegationAssignableRole",
+      "value": "projecta.user",
       "type": "string"
     }
   ]

@@ -31,6 +31,7 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import ru.zeker.keymaster.annotation.RequireAdmin;
+import ru.zeker.keymaster.annotation.RequireIdentity;
 import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
@@ -52,7 +53,6 @@ import ru.zeker.keymaster.service.RoleService;
 import java.util.UUID;
 
 @Path("/v1/admin")
-@RequireAdmin
 @ApplicationScoped
 @RequiredArgsConstructor
 @Produces(MediaType.APPLICATION_JSON)
@@ -80,11 +80,13 @@ public class AdminResource {
 
     @POST
     @Path("/users")
+    @RequireIdentity
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
             summary = "Создать пользователя",
             description = "Создаёт пользователя, сохраняет пароль и назначает роли. "
-                    + "Роль account назначается автоматически."
+                    + "Роль account назначается автоматически. Админ может назначать любые роли, "
+                    + "клиент с делегациями — только назначенные ему роли."
     )
     @APIResponse(
             responseCode = "201",
@@ -102,7 +104,7 @@ public class AdminResource {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
     public Uni<Response> createUser(@NotNull @Valid NewUserRequest request) {
-        return principals.create(context.actor(), request)
+        return principals.create(context.actor(), context.getRoles(), request)
                 .map(user -> Response.created(
                                 UriBuilder.fromPath("/v1/admin/principals/{id}").build(user.id()))
                         .entity(user)
@@ -111,6 +113,7 @@ public class AdminResource {
 
     @GET
     @Path("/principals")
+    @RequireAdmin
     @Operation(
             summary = "Список принципалов",
             description = "Возвращает пользователей и API-клиентов с постраничной разбивкой."
@@ -133,6 +136,7 @@ public class AdminResource {
 
     @GET
     @Path("/principals/{id}")
+    @RequireAdmin
     @Operation(
             summary = "Получить принципала",
             description = "Возвращает пользователя или API-клиента и его роли."
@@ -158,6 +162,7 @@ public class AdminResource {
 
     @PUT
     @Path("/principals/{id}/roles/{role}")
+    @RequireAdmin
     @Operation(
             summary = "Назначить роль принципалу",
             description = "Идемпотентно назначает роль пользователю или API-клиенту. "
@@ -185,6 +190,7 @@ public class AdminResource {
 
     @DELETE
     @Path("/principals/{id}/roles/{role}")
+    @RequireAdmin
     @Operation(
             summary = "Снять роль",
             description = "Снимает роль с пользователя или API-клиента. Роль account снять нельзя, "
@@ -217,6 +223,7 @@ public class AdminResource {
 
     @POST
     @Path("/principals/{id}/disable")
+    @RequireAdmin
     @Operation(
             summary = "Заблокировать принципала",
             description = "Переводит пользователя или API-клиента в DISABLED "
@@ -245,6 +252,7 @@ public class AdminResource {
 
     @POST
     @Path("/principals/{id}/enable")
+    @RequireAdmin
     @Operation(
             summary = "Разблокировать принципала",
             description = "Переводит пользователя или API-клиента в ACTIVE."
@@ -267,6 +275,7 @@ public class AdminResource {
 
     @PUT
     @Path("/users/{id}/password")
+    @RequireAdmin
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
             summary = "Сбросить пароль пользователя",
@@ -292,6 +301,7 @@ public class AdminResource {
 
     @POST
     @Path("/clients")
+    @RequireAdmin
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
             summary = "Создать API-клиента",
@@ -324,6 +334,7 @@ public class AdminResource {
 
     @POST
     @Path("/clients/{id}/secret")
+    @RequireAdmin
     @Operation(
             summary = "Ротировать секрет API-клиента",
             description = "Заменяет секрет клиента и возвращает новый секрет один раз."
@@ -352,6 +363,7 @@ public class AdminResource {
 
     @POST
     @Path("/roles")
+    @RequireAdmin
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
             summary = "Создать роль",

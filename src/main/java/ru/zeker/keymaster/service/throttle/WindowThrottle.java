@@ -172,7 +172,8 @@ final class WindowThrottle {
 
         enum OnSuccess {
             RESET,
-            DECREMENT
+            DECREMENT,
+            KEEP
         }
 
         static Attempt reset(int dimension, Object key, int maxAttempts, Duration window) {
@@ -181,6 +182,10 @@ final class WindowThrottle {
 
         static Attempt decrement(int dimension, Object key, int maxAttempts, Duration window) {
             return new Attempt(dimension, key, maxAttempts, window, OnSuccess.DECREMENT);
+        }
+
+        static Attempt keep(int dimension, Object key, int maxAttempts, Duration window) {
+            return new Attempt(dimension, key, maxAttempts, window, OnSuccess.KEEP);
         }
     }
 
@@ -205,10 +210,12 @@ final class WindowThrottle {
             lock.lock();
             try {
                 for (Reservation reservation : reservations) {
-                    if (reservation.onSuccess() == Attempt.OnSuccess.RESET) {
-                        reservation.invalidate();
-                    } else {
-                        reservation.decrement();
+                    switch (reservation.onSuccess()) {
+                        case RESET -> reservation.invalidate();
+                        case DECREMENT -> reservation.decrement();
+                        case KEEP -> {
+                            // Счётчик остаётся израсходованным.
+                        }
                     }
                 }
             } finally {

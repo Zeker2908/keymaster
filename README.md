@@ -25,7 +25,7 @@ Identity & Access Service: небольшой сервис аутентифик�
 ### Сценарий использования
 
 1. Админ заводит роли проекта и правила путей (`projecta.user` → `/projecta/**`).
-2. Бэкенд проекта (через API-клиента с узкой ролью, этап 8) регистрирует пользователей через админ-API.
+2. Бэкенд проекта (через API-клиента с ролью-регистратором и делегациями на роли проекта, этап 8) регистрирует пользователей через `POST /admin/users`.
 3. Пользователь логинится в `keymaster`, получает токен и ходит в проект через гейтвей.
 4. Бэкенд проекта читает `x-user-id` и `x-user-roles`, токен до него не доходит.
 
@@ -83,6 +83,9 @@ Identity & Access Service: небольшой сервис аутентифик�
 | Метод и путь | Назначение | Этап | Статус |
 |---|---|---|---|
 | `POST /admin/roles` | Создать роль | 2 | готово |
+| `GET /admin/roles/{manager}/delegations` | Роли, назначаемые управляющей ролью | 8c | готово |
+| `PUT /admin/roles/{manager}/delegations/{assignable}` | Разрешить назначать роль (идемпотентно) | 8c | готово |
+| `DELETE /admin/roles/{manager}/delegations/{assignable}` | Запретить назначать роль (идемпотентно) | 8c | готово |
 | `GET /admin/roles/{role}/rules` | Правила роли | 7 | готово |
 | `POST /admin/roles/{role}/rules` | Добавить правило роли | 7 | готово |
 | `DELETE /admin/roles/{role}/rules/{ruleId}` | Удалить правило роли | 7 | готово |
@@ -107,7 +110,11 @@ Identity & Access Service: небольшой сервис аутентифик�
 
 Границы путей: `/admin/users` — создание пользователя и сброс пароля, `/admin/clients` — создание API-клиента и ротация секрета, `/admin/principals` — общие операции (список, получение, роли и статус) над пользователями и API-клиентами.
 
-Все `/admin/*` требуют заголовки `x-user-id` (UUID) и `x-user-roles` с ролью `admin`. Их проставляет гейтвей. Окончательные пути служебных эндпоинтов фиксирует [ADR-011](docs/adr/011-internal-endpoints.md).
+Все `/admin/*`, кроме `POST /admin/users`, требуют заголовки `x-user-id` (UUID) и `x-user-roles` с ролью `admin`. Их проставляет гейтвей.
+
+`POST /admin/users` использует только валидный UUID в `x-user-id` (`401` иначе); `x-user-roles` необязателен. Актор с ролью `admin` может назначать любые роли без лимита. Регистратор без `admin` может назначать только роли, делегированные его ролям ([ADR-023](docs/adr/023-role-delegations.md)): если делегаций нет — `403 FORBIDDEN`, если запрошены неделегированные роли (кроме автоматической `account`) — `403 ROLE_NOT_DELEGATED`. Для не-админов действуют лимиты 30 попыток в минуту и 2000 в день на `x-user-id` (`429` с `Retry-After`). Роли в `x-user-roles` разделяются запятыми, обрезаются и сравниваются точно, без нормализации регистра. Все остальные административные пути остаются только для `admin`.
+
+Окончательные пути служебных эндпоинтов фиксирует [ADR-011](docs/adr/011-internal-endpoints.md), делегации ролей и лимиты создания — [ADR-023](docs/adr/023-role-delegations.md).
 
 Единый формат ошибок: `{code, message, requestId, details}`, `requestId` совпадает с заголовком `X-Request-Id` ответа.
 
@@ -170,6 +177,10 @@ export JWT_ISSUER_MASTER=http://keymaster JWT_AUDIENCE=gatekeeper
 | `KEYMASTER_AUTH_LOGIN_IP_LIMIT_ENABLED`                                            | IP-лимиты входа (`keymaster.auth.login.ip-limit.enabled`, по умолчанию `true`); отключать для нагрузочных тестов с одного IP                                                                        |
 | `KEYMASTER_AUTH_LOGIN_*_LIMIT_MAX_ATTEMPTS`, `KEYMASTER_AUTH_LOGIN_*_LIMIT_WINDOW` | Пороги троттлинга входа (`keymaster.auth.login.*-limit.*`): IP 30/1 мин, логин 50/15 мин, пара IP+логин 5/5 мин                                                                                     |
 | `KEYMASTER_AUTH_TOKEN_*_LIMIT_MAX_ATTEMPTS`, `KEYMASTER_AUTH_TOKEN_*_LIMIT_WINDOW` | Пороги троттлинга `/auth/token` (`keymaster.auth.token.*-limit.*`): IP 30/1 мин и пара IP+client_id 5/5 мин; `KEYMASTER_AUTH_TOKEN_IP_LIMIT_ENABLED` отключает IP-лимит |
+| `ADMIN_USER_CREATION_MINUTE_LIMIT_MAX_ATTEMPTS`                                     | Лимит создания пользователей не-админом за минуту на `x-user-id` (`keymaster.admin.user-creation-limit.minute-limit.max-attempts`, по умолчанию 30)                                                   |
+| `ADMIN_USER_CREATION_MINUTE_LIMIT_WINDOW`                                           | Окно минутного лимита создания пользователей (`keymaster.admin.user-creation-limit.minute-limit.window`, по умолчанию `PT1M`)                                                                        |
+| `ADMIN_USER_CREATION_DAILY_LIMIT_MAX_ATTEMPTS`                                      | Дневной лимит создания пользователей не-админом на `x-user-id` (`keymaster.admin.user-creation-limit.daily-limit.max-attempts`, по умолчанию 2000)                                                  |
+| `ADMIN_USER_CREATION_DAILY_LIMIT_WINDOW`                                            | Окно дневного лимита создания пользователей (`keymaster.admin.user-creation-limit.daily-limit.window`, по умолчанию `P1D`)                                                                          |
 
 Значений по умолчанию для секретов в `%prod` нет: без них сервис не стартует.
 
@@ -177,7 +188,9 @@ export JWT_ISSUER_MASTER=http://keymaster JWT_AUDIENCE=gatekeeper
 
 - **Пароли:** Argon2id, параметры и замер в [ADR-005](docs/adr/005-password-hashing.md) (около 120 мс на хэш на dev-машине). Хэширование идёт на ограниченном пуле: при перегрузке сервис отвечает 503 с `Retry-After`, а не исчерпывает память.
 - **Секреты в логах и ответах:** пароли и хэши не попадают в ответы, `details` аудита и логи.
-- **Аудит:** append-only `audit_log` (триггеры запрещают `UPDATE`, `DELETE`, `TRUNCATE`), запись в той же транзакции, что и изменение ([ADR-007](docs/adr/007-audit.md)).
+- **Аудит:** append-only `audit_log` (триггеры запрещают `UPDATE`, `DELETE`, `TRUNCATE`), запись в той же транзакции, что и изменение ([ADR-007](docs/adr/007-audit.md)). Делегации и создание пользователей фиксируются с актором; ответы `403` и `429` в аудит не пишутся.
+- **Делегации ролей:** регистратор без `admin` получает только явно делегированные роли; делегации не транзитивны, запрещены для `admin`/`account`, циклов и цепочек, а также для ролей с правилами на защищённые админ-пути. Добавление такого правила уже делегированной роли допускается, но пишет `WARN` в лог ([ADR-023](docs/adr/023-role-delegations.md)).
+- **Создание пользователей регистратором:** не-админ ограничен 30 попытками в минуту и 2000 в день на `x-user-id`; лимит расходуется до проверки пароля и хэширования. Конфликт логина для регистратора даёт `409 LOGIN_ALREADY_EXISTS`, поэтому возможна ограниченная утечка факта существования логина; она снижается лимитами и описана в [ADR-023](docs/adr/023-role-delegations.md).
 - **Граница доверия:** сервис доверяет заголовкам `x-user-*` и должен быть недоступен в обход гейтвея ([ADR-001](docs/adr/001-stack-and-trust-boundary.md)). В compose порт `keymaster` наружу не публикуется.
 - **Bootstrap-админ:** пароль из env годится только для тестового стенда. Смена пароля появится на этапе 6; до тех пор использовать сервис за пределами стенда нельзя ([ADR-012](docs/adr/012-bootstrap-admin.md)).
 
@@ -200,6 +213,7 @@ export JWT_ISSUER_MASTER=http://keymaster JWT_AUDIENCE=gatekeeper
 | [011](docs/adr/011-internal-endpoints.md)       | Служебные эндпоинты (`/jwks`, `/rules`) вне `/admin`, недоступны через гейтвей            | предложен                    |
 | [012](docs/adr/012-bootstrap-admin.md)          | Bootstrap-админ из env, идемпотентно, обязательная смена пароля                           | предложен                    |
 | [015](docs/adr/015-login-throttling.md)         | Троттлинг входа: IP, логин и пара (IP, логин), единая нормализация, TTL кэша от окон      | предложен                    |
+| [023](docs/adr/023-role-delegations.md)         | Делегации ролей регистраторам, защита админ-путей, лимиты и аудит создания пользователей   | принят                       |
 
 ### Открытые вопросы
 

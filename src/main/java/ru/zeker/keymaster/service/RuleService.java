@@ -31,6 +31,7 @@ import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.dto.ErrorDetail;
 import ru.zeker.keymaster.mapper.RuleMapper;
 import ru.zeker.keymaster.repository.PublicRuleRepository;
+import ru.zeker.keymaster.repository.RoleDelegationRepository;
 import ru.zeker.keymaster.repository.RoleRepository;
 import ru.zeker.keymaster.repository.RoleRuleRepository;
 import ru.zeker.keymaster.repository.RulesStateRepository;
@@ -53,6 +54,7 @@ public class RuleService {
     private final RuleMapper mapper;
     private final RoleRepository roles;
     private final RoleRuleRepository roleRules;
+    private final RoleDelegationRepository delegations;
     private final PublicRuleRepository publicRules;
     private final RulesStateRepository rulesState;
     private final AuditService audits;
@@ -200,7 +202,8 @@ public class RuleService {
                     roleName, endpoint.method().value(), endpoint.path().value());
         }
 
-        return roleRules.create(rule)
+        return warnIfAdminRuleOnDelegatedRole(role, endpoint, adminPath)
+                .chain(() -> roleRules.create(rule))
                 .chain(created -> bumpVersion().replaceWith(created))
                 .chain(created -> audits.record(actor,
                                 AuditAction.ROLE_RULE_ADDED,
@@ -210,6 +213,22 @@ public class RuleService {
                         .replaceWith(mapper.toResponse(created)))
                 .invoke(created -> log.info("Rule {} {} added to role '{}'",
                         created.method(), created.path(), roleName));
+    }
+
+    private Uni<Void> warnIfAdminRuleOnDelegatedRole(Role role, RuleEndpoint endpoint, boolean adminPath) {
+        if (!adminPath) {
+            return Uni.createFrom().voidItem();
+        }
+
+        return delegations.findManagerRoleNamesByAssignableRoleId(role.getId())
+                .invoke(managers -> {
+                    if (!managers.isEmpty()) {
+                        log.warn("Role '{}' is assignable by {} and receives admin-path rule {} {}",
+                                role.getName(), String.join(", ", managers),
+                                endpoint.method().value(), endpoint.path().value());
+                    }
+                })
+                .replaceWithVoid();
     }
 
     private Uni<RuleResponse> persistPublicRule(Actor actor, RuleEndpoint endpoint) {

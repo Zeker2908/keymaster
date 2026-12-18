@@ -23,21 +23,29 @@ import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.exception.PasswordPolicyException;
+import ru.zeker.keymaster.exception.dto.ErrorDetail;
 import ru.zeker.keymaster.mapper.PrincipalMapper;
 import ru.zeker.keymaster.repository.CredentialRepository;
 import ru.zeker.keymaster.repository.PrincipalRepository;
 import ru.zeker.keymaster.repository.PrincipalRoleRepository;
+import ru.zeker.keymaster.repository.RoleDelegationRepository;
 import ru.zeker.keymaster.service.jwt.RefreshTokenService;
 import ru.zeker.keymaster.service.password.PasswordHasher;
+import ru.zeker.keymaster.service.throttle.ThrottleTicket;
+import ru.zeker.keymaster.service.throttle.UserCreationThrottle;
 import ru.zeker.keymaster.util.AuditDetails;
 import ru.zeker.keymaster.util.PasswordPolicy;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @ApplicationScoped
@@ -47,11 +55,13 @@ public class PrincipalService {
     private final PrincipalRepository principals;
     private final CredentialRepository credentials;
     private final PrincipalRoleRepository principalRoles;
+    private final RoleDelegationRepository delegations;
     private final RoleService roles;
     private final AuditService audits;
     private final PrincipalMapper mapper;
     private final PasswordHasher hasher;
     private final RefreshTokenService refreshTokens;
+    private final UserCreationThrottle creationThrottle;
     private final Clock clock;
 
     public Uni<Subject> getByLogin(String login) {
@@ -111,11 +121,99 @@ public class PrincipalService {
     }
 
     public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
+        return createWithoutLimit(actor, request);
+    }
+
+    public Uni<UserResponse> create(Actor actor, List<String> actorRoles, NewUserRequest request) {
+        if (actorRoles != null && actorRoles.contains(Role.ADMIN_ROLE)) {
+            return createWithoutLimit(actor, request);
+        }
+
+        return allowedRoleNames(actorRoles)
+                .chain(allowed -> checkDelegation(request.roles(), allowed))
+                .chain(() -> createWithLimit(actor, request));
+    }
+
+    private Uni<UserResponse> createWithoutLimit(Actor actor, NewUserRequest request) {
         log.info("Creating user '{}'", request.login());
         validatePassword(request.login(), request.password());
+        return hashAndPersist(actor, request);
+    }
+
+    private Uni<UserResponse> createWithLimit(Actor actor, NewUserRequest request) {
+        ThrottleTicket ticket = creationThrottle.acquire(actor.userId());
+        log.info("Creating user '{}' with actor id={}", request.login(), actor.userId());
+
+        return createAfterLimit(actor, request)
+                .onFailure(PrincipalService::isInfrastructureFailure)
+                .invoke(ticket::refund)
+                .onFailure(PrincipalService::isLoginConflict)
+                .transform(failure -> new KeyMasterException(ErrorCode.LOGIN_ALREADY_EXISTS, failure));
+    }
+
+    private Uni<UserResponse> createAfterLimit(Actor actor, NewUserRequest request) {
+        validatePassword(request.login(), request.password());
+        return hashAndPersist(actor, request);
+    }
+
+    private Uni<UserResponse> hashAndPersist(Actor actor, NewUserRequest request) {
         return hasher.hash(request.password())
                 .chain(hash -> Panache.withTransaction(() -> persistUser(actor, request, hash)))
                 .invoke(response -> log.info("User '{}' created, id={}", response.login(), response.id()));
+    }
+
+    private Uni<Set<String>> allowedRoleNames(List<String> actorRoles) {
+        return Panache.withSession(() -> delegations.findAssignableRolesByManagerNames(actorRoles))
+                .map(roles -> roles.stream()
+                        .map(Role::getName)
+                        .collect(Collectors.toCollection(LinkedHashSet::new)));
+    }
+
+    private static Uni<Void> checkDelegation(List<String> requested, Set<String> allowed) {
+        if (allowed.isEmpty()) {
+            return Uni.createFrom().failure(
+                    new KeyMasterException(ErrorCode.FORBIDDEN, "No delegated roles available"));
+        }
+
+        List<String> normalized = normalizeRequested(requested);
+        List<String> denied = normalized.stream()
+                .filter(role -> !allowed.contains(role))
+                .toList();
+
+        if (!denied.isEmpty()) {
+            List<ErrorDetail> details = denied.stream()
+                    .map(role -> new ErrorDetail("roles", role))
+                    .toList();
+            return Uni.createFrom().failure(new KeyMasterException(
+                    ErrorCode.ROLE_NOT_DELEGATED,
+                    "Role(s) not delegated: " + String.join(", ", denied),
+                    details));
+        }
+
+        return Uni.createFrom().voidItem();
+    }
+
+    private static List<String> normalizeRequested(List<String> roles) {
+        if (roles == null) {
+            return List.of();
+        }
+
+        return roles.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(role -> !role.isEmpty() && !Role.ACCOUNT_ROLE.equals(role))
+                .distinct()
+                .toList();
+    }
+
+    private static boolean isInfrastructureFailure(Throwable failure) {
+        return failure instanceof KeyMasterException e
+                && e.getCode() == ErrorCode.SERVICE_OVERLOADED;
+    }
+
+    private static boolean isLoginConflict(Throwable failure) {
+        return failure instanceof KeyMasterException e
+                && e.getCode() == ErrorCode.PRINCIPAL_ALREADY_EXISTS;
     }
 
     public Uni<Void> assignRole(Actor actor, UUID principalId, String roleName) {

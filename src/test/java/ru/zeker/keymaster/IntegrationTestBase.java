@@ -135,6 +135,50 @@ public abstract class IntegrationTestBase {
     }
 
     /**
+     * {@code POST /admin/users} от имени делегированного регистратора. Заголовок
+     * ролей не отправляется, если {@code actorRoles == null}. При ответе 201
+     * пользователь регистрируется для чистки.
+     */
+    protected Response postUserAs(UUID actorId, String actorRoles, Map<String, Object> body) {
+        RequestSpecification request = given().header(USER_ID_HEADER, actorId.toString());
+        if (actorRoles != null) {
+            request.header(USER_ROLES_HEADER, actorRoles);
+        }
+
+        Response response = request
+                .contentType(ContentType.JSON)
+                .body(body)
+                .when()
+                .post("/v1/admin/users");
+
+        if (response.statusCode() == 201) {
+            createdPrincipals.add(UUID.fromString(response.jsonPath().getString("id")));
+        }
+        return response;
+    }
+
+    /**
+     * {@code POST /admin/users} от имени регистратора с допустимым паролем.
+     */
+    protected Response postUserAs(UUID actorId, String actorRoles, String login, List<String> roles) {
+        return postUserAs(actorId, actorRoles, Map.of(
+                "login", login,
+                "password", VALID_PASSWORD,
+                "roles", roles
+        ));
+    }
+
+    /**
+     * Создаёт пользователя от имени регистратора; требует ответа 201.
+     */
+    protected Response createUserAs(UUID actorId, String actorRoles, String login, List<String> roles) {
+        Response response = postUserAs(actorId, actorRoles, login, roles);
+        assertEquals(201, response.statusCode(),
+                () -> "creating user '" + login + "' as registrar failed: " + response.asString());
+        return response;
+    }
+
+    /**
      * Создаёт пользователя с уникальным логином; требует ответа 201.
      */
     protected Response createUser(List<String> roles) {
@@ -282,6 +326,15 @@ public abstract class IntegrationTestBase {
      * Удаляет роль, если на неё не осталось назначений (чтобы не падать на FK RESTRICT).
      */
     private void deleteRole(String name) {
+        pool.preparedQuery("""
+                        DELETE FROM keymaster.role_delegation d
+                        USING keymaster.role r
+                        WHERE (d.manager_role_id = r.id OR d.assignable_role_id = r.id)
+                          AND r.name = $1
+                        """)
+                .execute(Tuple.of(name))
+                .await().atMost(TIMEOUT);
+
         pool.preparedQuery("""
                         DELETE FROM keymaster.role r
                         WHERE r.name = $1
