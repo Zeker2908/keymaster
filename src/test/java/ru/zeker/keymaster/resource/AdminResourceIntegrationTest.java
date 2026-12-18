@@ -382,7 +382,7 @@ class AdminResourceIntegrationTest extends IntegrationTestBase {
                 .post("/v1/admin/users")
                 .then()
                 .statusCode(409)
-                .body("error", equalTo("PRINCIPAL_ALREADY_EXISTS"))
+                .body("error", equalTo("LOGIN_ALREADY_EXISTS"))
                 .body("message", notNullValue())
                 .body("message", org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("unique constraint")));

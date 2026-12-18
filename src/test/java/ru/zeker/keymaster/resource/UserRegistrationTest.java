@@ -44,8 +44,8 @@ class UserRegistrationTest extends IntegrationTestBase {
         postUser(login, List.of("admin"))
                 .then()
                 .statusCode(409)
-                .body("error", equalTo("PRINCIPAL_ALREADY_EXISTS"))
-                .body("message", equalTo("Principal already exists"));
+                .body("error", equalTo("LOGIN_ALREADY_EXISTS"))
+                .body("message", equalTo("Login already exists"));
     }
 
     @Test

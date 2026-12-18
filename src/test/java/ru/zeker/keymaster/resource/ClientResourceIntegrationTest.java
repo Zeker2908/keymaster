@@ -339,7 +339,7 @@ class ClientResourceIntegrationTest extends IntegrationTestBase {
         adminRequest()
                 .contentType(ContentType.JSON)
                 .body(Map.of(
-                        "oldPassword", VALID_PASSWORD,
+                        "currentPassword", VALID_PASSWORD,
                         "newPassword", VALID_PASSWORD
                 ))
                 .when()

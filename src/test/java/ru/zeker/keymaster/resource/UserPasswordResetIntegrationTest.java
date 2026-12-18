@@ -43,7 +43,7 @@ class UserPasswordResetIntegrationTest extends IntegrationTestBase {
         given()
                 .contentType(ContentType.JSON)
                 .body(Map.of(
-                        "oldPassword", VALID_PASSWORD,
+                        "currentPassword", VALID_PASSWORD,
                         "newPassword", NEW_PASSWORD))
                 .when()
                 .post("/v1/auth/password")
@@ -169,7 +169,7 @@ class UserPasswordResetIntegrationTest extends IntegrationTestBase {
 
         userRequest(userId)
                 .contentType(ContentType.JSON)
-                .body(Map.of("oldPassword", VALID_PASSWORD))
+                .body(Map.of("currentPassword", VALID_PASSWORD))
                 .when()
                 .post("/v1/auth/password")
                 .then()
@@ -181,7 +181,7 @@ class UserPasswordResetIntegrationTest extends IntegrationTestBase {
         return userRequest(userId)
                 .contentType(ContentType.JSON)
                 .body(Map.of(
-                        "oldPassword", oldPassword,
+                        "currentPassword", oldPassword,
                         "newPassword", newPassword))
                 .when()
                 .post("/v1/auth/password");

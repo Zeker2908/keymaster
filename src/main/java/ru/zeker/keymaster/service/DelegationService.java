@@ -16,6 +16,7 @@ import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.repository.RoleDelegationRepository;
 import ru.zeker.keymaster.repository.RoleRepository;
 import ru.zeker.keymaster.repository.RoleRuleRepository;
+import ru.zeker.keymaster.repository.RulesStateRepository;
 import ru.zeker.keymaster.util.AuditDetails;
 
 import java.util.List;
@@ -25,13 +26,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DelegationService {
 
-    private static final String ROLE_TARGET = "role";
-
     private final RoleRepository roles;
     private final RoleDelegationRepository delegations;
     private final RoleRuleRepository roleRules;
     private final AuditService audits;
     private final RulePolicy policy;
+    private final RulesStateRepository rulesState;
 
     public Uni<List<RoleResponse>> list(String managerName) {
         return Panache.withSession(() -> findRole(managerName)
@@ -45,22 +45,23 @@ public class DelegationService {
     public Uni<Void> add(Actor actor, String managerName, String assignableName) {
         log.debug("Adding delegation '{}' -> '{}'", managerName, assignableName);
 
-        return Panache.withTransaction(() -> lockRoles(managerName, assignableName)
-                .chain(locked -> {
-                    Role manager = locked.get(0);
-                    Role assignable = locked.get(1);
+        return Panache.withTransaction(() -> rulesState.lock()
+                        .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.RULES_UNAVAILABLE))
+                        .chain(_ -> lockRoles(managerName, assignableName))
+                        .chain(locked -> {
+                            Role manager = locked.get(0);
+                            Role assignable = locked.get(1);
 
-                    return ensureNotProtected(manager)
-                            .chain(() -> ensureNotProtected(assignable))
-                            .chain(() -> ensureNoChain(manager, assignable))
-                            .chain(() -> ensureSafe(assignable))
-                            .chain(() -> delegations.add(manager.getId(), assignable.getId()))
-                            .chain(added -> added
-                                    ? audits.record(actor, AuditAction.DELEGATION_ADDED, ROLE_TARGET,
-                                    manager.getId().toString(),
-                                    AuditDetails.delegation(manager.getName(), assignable.getName()))
-                                    : Uni.createFrom().voidItem());
-                }))
+                            return ensureNotProtected(manager)
+                                    .chain(() -> ensureNotProtected(assignable))
+                                    .chain(() -> ensureNoChain(manager, assignable))
+                                    .chain(() -> ensureSafe(assignable))
+                                    .chain(() -> delegations.add(manager.getId(), assignable.getId()))
+                                    .chain(added -> added
+                                            ? audits.recordRole(actor, AuditAction.DELEGATION_ADDED, manager,
+                                            AuditDetails.delegation(manager.getName(), assignable.getName()))
+                                            : Uni.createFrom().voidItem());
+                        }))
                 .replaceWithVoid()
                 .invoke(() -> log.info("Delegation '{}' -> '{}' is in place", managerName, assignableName));
     }
@@ -69,15 +70,14 @@ public class DelegationService {
         log.debug("Removing delegation '{}' -> '{}'", managerName, assignableName);
 
         return Panache.withTransaction(() -> findRole(managerName)
-                .chain(manager -> findRole(assignableName)
-                        .chain(assignable -> ensureNotProtected(manager)
-                                .chain(() -> ensureNotProtected(assignable))
-                                .chain(() -> delegations.remove(manager.getId(), assignable.getId()))
-                                .chain(removed -> removed > 0
-                                        ? audits.record(actor, AuditAction.DELEGATION_REMOVED, ROLE_TARGET,
-                                        manager.getId().toString(),
-                                        AuditDetails.delegation(manager.getName(), assignable.getName()))
-                                        : Uni.createFrom().voidItem()))))
+                        .chain(manager -> findRole(assignableName)
+                                .chain(assignable -> ensureNotProtected(manager)
+                                        .chain(() -> ensureNotProtected(assignable))
+                                        .chain(() -> delegations.remove(manager.getId(), assignable.getId()))
+                                        .chain(removed -> removed > 0
+                                                ? audits.recordRole(actor, AuditAction.DELEGATION_REMOVED, manager,
+                                                AuditDetails.delegation(manager.getName(), assignable.getName()))
+                                                : Uni.createFrom().voidItem()))))
                 .replaceWithVoid()
                 .invoke(() -> log.info("Delegation '{}' -> '{}' is removed", managerName, assignableName));
     }

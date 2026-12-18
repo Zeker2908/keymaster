@@ -9,7 +9,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 public record ResetPasswordRequest(
         @NotEmpty
         @Schema(description = "Текущий пароль", implementation = String.class, format = "password")
-        char[] oldPassword,
+        char[] currentPassword,
 
         @NotEmpty
         @Schema(description = "Новый пароль", implementation = String.class, format = "password")
@@ -18,6 +18,6 @@ public record ResetPasswordRequest(
 
     @Override
     public String toString() {
-        return "ResetPasswordRequest[oldPassword=***, newPassword=***]";
+        return "ResetPasswordRequest[currentPassword=***, newPassword=***]";
     }
 }

@@ -14,6 +14,7 @@ import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.domain.jwt.Subject;
+import ru.zeker.keymaster.dto.request.AdminResetPasswordRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
 import ru.zeker.keymaster.dto.response.PageResponse;
@@ -149,9 +150,7 @@ public class PrincipalService {
 
         return createAfterLimit(actor, request)
                 .onFailure(PrincipalService::isInfrastructureFailure)
-                .invoke(ticket::refund)
-                .onFailure(PrincipalService::isLoginConflict)
-                .transform(failure -> new KeyMasterException(ErrorCode.LOGIN_ALREADY_EXISTS, failure));
+                .invoke(ticket::refund);
     }
 
     private Uni<UserResponse> createAfterLimit(Actor actor, NewUserRequest request) {
@@ -162,6 +161,8 @@ public class PrincipalService {
     private Uni<UserResponse> hashAndPersist(Actor actor, NewUserRequest request) {
         return hasher.hash(request.password())
                 .chain(hash -> Panache.withTransaction(() -> persistUser(actor, request, hash)))
+                .onFailure(PrincipalService::isLoginConflict)
+                .transform(failure -> new KeyMasterException(ErrorCode.LOGIN_ALREADY_EXISTS, failure))
                 .invoke(response -> log.info("User '{}' created, id={}", response.login(), response.id()));
     }
 
@@ -286,14 +287,14 @@ public class PrincipalService {
                 .replaceWithVoid();
     }
 
-    public Uni<Void> adminResetPassword(Actor actor, UUID userId, ResetPasswordRequest request) {
+    public Uni<Void> adminResetPassword(Actor actor, UUID userId, AdminResetPasswordRequest request) {
         log.info("Reset password user id={}", userId);
 
         return Panache.withSession(() -> principals.findById(userId))
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.USER_NOT_FOUND))
                 .chain(user -> user.getKind() == PrincipalKind.USER
-                        ? changePassword(actor, user, request)
+                        ? changePassword(actor, user, request.newPassword())
                         : Uni.createFrom().failure(new KeyMasterException(ErrorCode.USER_NOT_FOUND)));
     }
 
@@ -310,10 +311,10 @@ public class PrincipalService {
 
         return Panache.withSession(() -> principals.findUserWithSecretById(userId)
                 .onItem().ifNull().failWith(() -> {
-                    Secrets.wipe(request.oldPassword());
+                    Secrets.wipe(request.currentPassword());
                     return new KeyMasterException(ErrorCode.UNAUTHORIZED, "Missing or invalid user identity");
                 })
-                .chain(found -> hasher.verify(found.secretHash(), request.oldPassword())
+                .chain(found -> hasher.verify(found.secretHash(), request.currentPassword())
                         .chain(valid -> {
                             if (!valid) {
                                 Secrets.wipe(request.newPassword());
@@ -323,13 +324,13 @@ public class PrincipalService {
                             }
                             return Uni.createFrom().item(found.principal());
                         }))
-                .chain(user -> changePassword(actor, user, request)));
+                .chain(user -> changePassword(actor, user, request.newPassword())));
     }
 
-    private Uni<Void> changePassword(Actor actor, Principal user, ResetPasswordRequest request) {
-        validatePassword(user.getLogin(), request.newPassword());
+    private Uni<Void> changePassword(Actor actor, Principal user, char[] newPassword) {
+        validatePassword(user.getLogin(), newPassword);
 
-        return hasher.hash(request.newPassword())
+        return hasher.hash(newPassword)
                 .chain(hash -> Panache.withTransaction(() ->
                         credentials.changeSecretHash(user.getId(), hash)
                                 .chain(() -> refreshTokens.revokeAllForPrincipal(

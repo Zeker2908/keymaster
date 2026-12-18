@@ -31,19 +31,16 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import ru.zeker.keymaster.annotation.NoStore;
 import ru.zeker.keymaster.annotation.RequireAdmin;
-import ru.zeker.keymaster.annotation.RequireIdentity;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
+import ru.zeker.keymaster.dto.request.AdminResetPasswordRequest;
 import ru.zeker.keymaster.dto.request.NewClientRequest;
 import ru.zeker.keymaster.dto.request.NewRoleRequest;
-import ru.zeker.keymaster.dto.request.NewUserRequest;
-import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
 import ru.zeker.keymaster.dto.response.ClientResponse;
 import ru.zeker.keymaster.dto.response.ClientSecretResponse;
 import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.PrincipalResponse;
 import ru.zeker.keymaster.dto.response.RoleDetailsResponse;
-import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.service.ClientService;
 import ru.zeker.keymaster.service.PrincipalService;
@@ -52,6 +49,7 @@ import ru.zeker.keymaster.service.RoleService;
 import java.util.UUID;
 
 @Path("/v1/admin")
+@RequireAdmin
 @ApplicationScoped
 @RequiredArgsConstructor
 @Produces(MediaType.APPLICATION_JSON)
@@ -77,42 +75,8 @@ public class AdminResource {
     private final RoleService roles;
     private final RequestContext context;
 
-    @POST
-    @Path("/users")
-    @RequireIdentity
-    @Consumes(MediaType.APPLICATION_JSON)
-    @Operation(
-            summary = "Создать пользователя",
-            description = "Создаёт пользователя, сохраняет пароль и назначает роли. "
-                    + "Роль account назначается автоматически. Админ может назначать любые роли, "
-                    + "клиент с делегациями — только назначенные ему роли."
-    )
-    @APIResponse(
-            responseCode = "201",
-            description = "Пользователь создан",
-            content = @Content(schema = @Schema(implementation = UserResponse.class))
-    )
-    @APIResponse(
-            responseCode = "400",
-            description = "Некорректные данные или слабый пароль",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-    )
-    @APIResponse(
-            responseCode = "409",
-            description = "Пользователь с таким логином уже существует",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-    )
-    public Uni<Response> createUser(@NotNull @Valid NewUserRequest request) {
-        return principals.create(context.actor(), context.getRoles(), request)
-                .map(user -> Response.created(
-                                UriBuilder.fromPath("/v1/admin/principals/{id}").build(user.id()))
-                        .entity(user)
-                        .build());
-    }
-
     @GET
     @Path("/principals")
-    @RequireAdmin
     @Operation(
             summary = "Список принципалов",
             description = "Возвращает пользователей и API-клиентов с постраничной разбивкой."
@@ -135,7 +99,6 @@ public class AdminResource {
 
     @GET
     @Path("/principals/{id}")
-    @RequireAdmin
     @Operation(
             summary = "Получить принципала",
             description = "Возвращает пользователя или API-клиента и его роли."
@@ -161,7 +124,6 @@ public class AdminResource {
 
     @PUT
     @Path("/principals/{id}/roles/{role}")
-    @RequireAdmin
     @Operation(
             summary = "Назначить роль принципалу",
             description = "Идемпотентно назначает роль пользователю или API-клиенту. "
@@ -189,7 +151,6 @@ public class AdminResource {
 
     @DELETE
     @Path("/principals/{id}/roles/{role}")
-    @RequireAdmin
     @Operation(
             summary = "Снять роль",
             description = "Снимает роль с пользователя или API-клиента. Роль account снять нельзя, "
@@ -222,7 +183,6 @@ public class AdminResource {
 
     @POST
     @Path("/principals/{id}/disable")
-    @RequireAdmin
     @Operation(
             summary = "Заблокировать принципала",
             description = "Переводит пользователя или API-клиента в DISABLED "
@@ -251,7 +211,6 @@ public class AdminResource {
 
     @POST
     @Path("/principals/{id}/enable")
-    @RequireAdmin
     @Operation(
             summary = "Разблокировать принципала",
             description = "Переводит пользователя или API-клиента в ACTIVE."
@@ -293,14 +252,13 @@ public class AdminResource {
     )
     public Uni<Response> resetPassword(
             @PathParam("id") UUID id,
-            @NotNull @Valid ResetPasswordRequest request) {
+            @NotNull @Valid AdminResetPasswordRequest request) {
         return principals.adminResetPassword(context.actor(), id, request)
                 .replaceWith(Response.noContent().build());
     }
 
     @POST
     @Path("/clients")
-    @RequireAdmin
     @NoStore
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
@@ -333,7 +291,6 @@ public class AdminResource {
 
     @POST
     @Path("/clients/{id}/secret")
-    @RequireAdmin
     @NoStore
     @Operation(
             summary = "Ротировать секрет API-клиента",
@@ -361,7 +318,6 @@ public class AdminResource {
 
     @POST
     @Path("/roles")
-    @RequireAdmin
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
             summary = "Создать роль",

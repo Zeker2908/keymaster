@@ -203,7 +203,7 @@ class PasswordResetIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void rejectsMissingPasswords() {
+    void rejectsMissingNewPassword() {
         Response created = createUser(List.of());
         String userId = created.jsonPath().getString("id");
 
@@ -213,12 +213,11 @@ class PasswordResetIntegrationTest extends IntegrationTestBase {
                 .when()
                 .put("/v1/admin/users/{id}/password", userId)
                 .then()
-                .statusCode(400)
-                .body("status", equalTo(400));
+                .statusCode(204);
 
         adminRequest()
                 .contentType(ContentType.JSON)
-                .body(Map.of("oldPassword", VALID_PASSWORD))
+                .body(Map.of("currentPassword", VALID_PASSWORD))
                 .when()
                 .put("/v1/admin/users/{id}/password", userId)
                 .then()
@@ -230,7 +229,7 @@ class PasswordResetIntegrationTest extends IntegrationTestBase {
         return adminRequest()
                 .contentType(ContentType.JSON)
                 .body(Map.of(
-                        "oldPassword", oldPassword,
+                        "currentPassword", oldPassword,
                         "newPassword", newPassword
                 ))
                 .when()

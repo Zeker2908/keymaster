@@ -11,10 +11,11 @@ import ru.zeker.keymaster.IntegrationTestBase;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.logging.Handler;
-import java.util.logging.Level;
-import java.util.logging.LogRecord;
-import java.util.logging.Logger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
@@ -178,7 +179,7 @@ class DelegationAdminIntegrationTest extends IntegrationTestBase {
         createRole(manager).then().statusCode(201);
         createRole(assignable).then().statusCode(201);
 
-        addRoleRule(assignable, "GET", "/api/keymaster/v1/admin/users")
+        addRoleRule(assignable, "GET", "/admin/**")
                 .then().statusCode(201);
 
         putDelegation(manager, assignable)
@@ -195,57 +196,93 @@ class DelegationAdminIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void acceptsAdminPathRuleAfterDelegationAndAuditsFlag() {
+    void rejectsAdminPathRuleAfterDelegation() {
         String manager = uniqueRole("mgr");
         String assignable = uniqueRole("asg");
         createRole(manager).then().statusCode(201);
         createRole(assignable).then().statusCode(201);
         putDelegation(manager, assignable).then().statusCode(204);
 
-        Response rule = addRoleRule(assignable, "POST", "/api/keymaster/v1/admin/users");
-        rule.then().statusCode(201);
+        addRoleRule(assignable, "POST", "/admin/**")
+                .then()
+                .statusCode(409)
+                .body("error", equalTo("DELEGATION_UNSAFE"));
 
-        assertEquals("true", count("""
+        assertEquals(0L, count("""
                 SELECT count(*) AS c
-                FROM keymaster.audit_log
-                WHERE action = 'role_rule.added'
-                  AND target_id = $1
-                  AND details->>'admin_path' = 'true'
-                """, rule.jsonPath().getString("id")) == 1L ? "true" : "false");
-
-        Response list = adminRequest()
-                .when()
-                .get("/v1/admin/roles/{manager}/delegations", manager);
-        list.then()
-                .statusCode(200)
-                .body("size()", equalTo(1))
-                .body("[0].name", equalTo(assignable));
+                FROM keymaster.role_rule rr
+                JOIN keymaster.role r ON r.id = rr.role_id
+                WHERE r.name = $1 AND rr.system = false
+                """, assignable));
     }
 
     @Test
-    void logsWarningWhenAdminPathRuleIsAddedToDelegatedRole() {
+    void concurrentDelegationAndAdminPathRuleLeaveSafeState() throws Exception {
         String manager = uniqueRole("mgr");
         String assignable = uniqueRole("asg");
         createRole(manager).then().statusCode(201);
         createRole(assignable).then().statusCode(201);
-        putDelegation(manager, assignable).then().statusCode(204);
 
-        Logger root = org.jboss.logmanager.LogContext.getLogContext().getLogger("");
-        CapturingHandler logs = new CapturingHandler();
-        root.addHandler(logs);
-        try {
-            addRoleRule(assignable, "GET", "/api/keymaster/v1/admin/users")
-                    .then()
-                    .statusCode(201);
-        } finally {
-            root.removeHandler(logs);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Response> delegation = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return putDelegation(manager, assignable);
+            });
+
+            Future<Response> rule = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return addRoleRule(assignable, "GET", "/admin/**");
+            });
+
+            assertTrue(ready.await(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS));
+            start.countDown();
+
+            Response delegationResponse = delegation.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            Response ruleResponse = rule.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+
+            boolean delegationWon = delegationResponse.statusCode() == 204
+                    && ruleResponse.statusCode() == 409;
+            boolean ruleWon = ruleResponse.statusCode() == 201
+                    && delegationResponse.statusCode() == 409;
+
+            assertTrue(delegationWon || ruleWon,
+                    () -> "expected exactly one operation to win: delegation="
+                            + delegationResponse.statusCode() + " "
+                            + delegationResponse.asString()
+                            + ", rule=" + ruleResponse.statusCode() + " "
+                            + ruleResponse.asString());
+
+            Response rejected = delegationWon ? ruleResponse : delegationResponse;
+            assertEquals("DELEGATION_UNSAFE", rejected.jsonPath().getString("error"));
         }
 
-        assertTrue(logs.text().contains(assignable),
-                () -> "warning should mention delegated role; logs=" + logs.text());
-        assertTrue(logs.text().contains(manager),
-                () -> "warning should mention manager role; logs=" + logs.text());
-        assertTrue(logs.warnCount() > 0, () -> "warning must be logged at WARN; logs=" + logs.text());
+        long delegationCount = count("""
+                SELECT count(*) AS c
+                FROM keymaster.role_delegation d
+                JOIN keymaster.role mr ON mr.id = d.manager_role_id
+                JOIN keymaster.role ar ON ar.id = d.assignable_role_id
+                WHERE mr.name = $1 AND ar.name = $2
+                """, manager, assignable);
+        long adminRuleCount = count("""
+                SELECT count(*) AS c
+                FROM keymaster.role_rule rr
+                JOIN keymaster.role r ON r.id = rr.role_id
+                WHERE r.name = $1
+                  AND rr.method = 'GET'
+                  AND rr.path = '/admin/**'
+                  AND rr.system = false
+                """, assignable);
+
+        assertEquals(1L, delegationCount + adminRuleCount,
+                "exactly one of the concurrent operations must be persisted");
+        assertTrue(delegationCount == 0 || adminRuleCount == 0,
+                "delegated role must never have an admin-path rule: delegation="
+                        + delegationCount + ", rule=" + adminRuleCount);
     }
 
     @Test
@@ -331,37 +368,4 @@ class DelegationAdminIntegrationTest extends IntegrationTestBase {
         return "test-" + prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private static final class CapturingHandler extends Handler {
-
-        private final StringBuilder messages = new StringBuilder();
-        private int warnings;
-
-        private CapturingHandler() {
-            setLevel(Level.ALL);
-        }
-
-        @Override
-        public void publish(LogRecord record) {
-            if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
-                warnings++;
-            }
-            messages.append(record.getMessage()).append('\n');
-        }
-
-        @Override
-        public void flush() {
-        }
-
-        @Override
-        public void close() {
-        }
-
-        private String text() {
-            return messages.toString();
-        }
-
-        private int warnCount() {
-            return warnings;
-        }
-    }
 }

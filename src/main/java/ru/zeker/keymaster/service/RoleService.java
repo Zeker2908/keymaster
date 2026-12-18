@@ -47,7 +47,7 @@ public class RoleService {
     public Uni<RoleDetailsResponse> create(Actor actor, NewRoleRequest request) {
         log.info("Creating role '{}'", request.name());
         return Panache.withTransaction(() -> roles.create(mapper.toEntity(request))
-                .call(role -> audits.recordRole(actor, AuditAction.ROLE_CREATED, role))
+                .call(role -> audits.recordRole(actor, AuditAction.ROLE_CREATED, role, AuditDetails.role(role)))
                 .map(mapper::toResponse)
                 .invoke(response -> log.info("Role '{}' created with id {}", response.name(), response.id())));
     }
@@ -73,9 +73,6 @@ public class RoleService {
         });
     }
 
-    /**
-     * Назначает роли принципалу последовательно и пишет аудит на каждую новую связь.
-     */
     public Uni<List<Role>> linkAll(Actor actor, Principal principal, List<Role> roles) {
         return Multi.createFrom().iterable(roles)
                 .onItem().transformToUniAndConcatenate(role -> link(actor, principal, role))

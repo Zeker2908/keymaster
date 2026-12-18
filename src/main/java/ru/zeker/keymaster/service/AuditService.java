@@ -15,6 +15,7 @@ import ru.zeker.keymaster.domain.entity.SigningKey;
 import ru.zeker.keymaster.repository.AuditRepository;
 
 import java.util.Map;
+import java.util.UUID;
 
 @ApplicationScoped
 @RequiredArgsConstructor
@@ -24,6 +25,8 @@ public class AuditService {
     private static final String CLIENT = "client";
     private static final String ROLE = "role";
     private static final String KEY = "signingKey";
+    private static final String ROLE_RULE = "roleRule";
+    private static final String PUBLIC_RULE = "publicRule";
 
     private final AuditRepository audits;
     private final ObjectMapper mapper;
@@ -36,23 +39,35 @@ public class AuditService {
         return record(actor, action, CLIENT, client.getId().toString(), details);
     }
 
-    public Uni<Void> recordPrincipal(Actor actor, AuditAction action, Principal principal,
-                                     Map<String, ?> details) {
+    public Uni<Void> recordPrincipal(Actor actor, AuditAction action, Principal principal, Map<String, ?> details) {
         return principal.getKind() == PrincipalKind.CLIENT
                 ? recordClient(actor, action, principal, details)
                 : recordUser(actor, action, principal, details);
     }
 
-    public Uni<Void> recordRole(Actor actor, AuditAction action, Role role) {
-        return record(actor, action, ROLE, role.getId().toString(), Map.of());
+    public Uni<Void> recordRole(Actor actor, AuditAction action, Role role, Map<String, ?> details) {
+        return record(actor, action, ROLE, role.getId().toString(), details);
     }
 
     public Uni<Void> recordKey(Actor actor, AuditAction action, SigningKey signingKey, Map<String, ?> details) {
         return record(actor, action, KEY, signingKey.getKid(), details);
     }
 
-    public Uni<Void> record(Actor actor, AuditAction action, String targetType,
-                            String targetId, Map<String, ?> details) {
+    public Uni<Void> recordRoleRule(Actor actor, AuditAction action, UUID ruleId, Map<String, ?> details) {
+        return record(actor, action, ROLE_RULE, ruleId.toString(), details);
+    }
+
+    public Uni<Void> recordPublicRule(Actor actor, AuditAction action, UUID ruleId, Map<String, ?> details) {
+        return record(actor, action, PUBLIC_RULE, ruleId.toString(), details);
+    }
+
+    public Uni<Void> record(
+            Actor actor,
+            AuditAction action,
+            String targetType,
+            String targetId,
+            Map<String, ?> details
+    ) {
         AuditLog e = AuditLog.builder()
                 .actorId(actor != null ? actor.userId() : null)
                 .action(action.code())

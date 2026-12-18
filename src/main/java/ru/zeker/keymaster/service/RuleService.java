@@ -50,9 +50,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RuleService {
 
-    private static final String ROLE_RULE_TARGET = "roleRule";
-    private static final String PUBLIC_RULE_TARGET = "publicRule";
-
     private final RuleMapper mapper;
     private final RoleRepository roles;
     private final RoleRuleRepository roleRules;
@@ -136,10 +133,9 @@ public class RuleService {
                                                             .chain(deleted -> deleted == 0
                                                                     ? fail(ErrorCode.RULE_NOT_FOUND)
                                                                     : bumpVersion())
-                                                            .chain(_ -> audits.record(actor,
+                                                            .chain(_ -> audits.recordRoleRule(actor,
                                                                     AuditAction.ROLE_RULE_REMOVED,
-                                                                    ROLE_RULE_TARGET,
-                                                                    ruleId.toString(),
+                                                                    ruleId,
                                                                     AuditDetails.roleRule(roleName, endpoint,
                                                                             isOnAdminPath(endpoint))));
                                                 });
@@ -176,10 +172,9 @@ public class RuleService {
                                                 .chain(deleted -> deleted == 0
                                                         ? fail(ErrorCode.RULE_NOT_FOUND)
                                                         : bumpVersion())
-                                                .chain(_ -> audits.record(actor,
+                                                .chain(_ -> audits.recordPublicRule(actor,
                                                         AuditAction.PUBLIC_RULE_REMOVED,
-                                                        PUBLIC_RULE_TARGET,
-                                                        ruleId.toString(),
+                                                        ruleId,
                                                         AuditDetails.publicRule(endpoint, isBroad(endpoint))));
                                     });
                         }))
@@ -205,33 +200,31 @@ public class RuleService {
                     roleName, endpoint.method().value(), endpoint.path().value());
         }
 
-        return warnIfAdminRuleOnDelegatedRole(role, endpoint, adminPath)
+        return ensureSafeForDelegation(role, adminPath)
                 .chain(() -> roleRules.create(rule))
                 .chain(created -> bumpVersion().replaceWith(created))
-                .chain(created -> audits.record(actor,
+                .chain(created -> audits.recordRoleRule(actor,
                                 AuditAction.ROLE_RULE_ADDED,
-                                ROLE_RULE_TARGET,
-                                created.getId().toString(),
+                                created.getId(),
                                 AuditDetails.roleRule(roleName, endpoint, adminPath))
                         .replaceWith(mapper.toResponse(created)))
                 .invoke(created -> log.info("Rule {} {} added to role '{}'",
                         created.method(), created.path(), roleName));
     }
 
-    private Uni<Void> warnIfAdminRuleOnDelegatedRole(Role role, RuleEndpoint endpoint, boolean adminPath) {
+    private Uni<Void> ensureSafeForDelegation(Role role, boolean adminPath) {
         if (!adminPath) {
             return Uni.createFrom().voidItem();
         }
 
-        return delegations.findManagerRoleNamesByAssignableRoleId(role.getId())
-                .invoke(managers -> {
-                    if (!managers.isEmpty()) {
-                        log.warn("Role '{}' is assignable by {} and receives admin-path rule {} {}",
-                                role.getName(), String.join(", ", managers),
-                                endpoint.method().value(), endpoint.path().value());
+        return delegations.existsByAssignableRoleId(role.getId())
+                .chain(isAssignable -> {
+                    if (isAssignable) {
+                        return fail(ErrorCode.DELEGATION_UNSAFE);
                     }
-                })
-                .replaceWithVoid();
+
+                    return Uni.createFrom().voidItem();
+                });
     }
 
     private Uni<RuleResponse> persistPublicRule(Actor actor, RuleEndpoint endpoint) {
@@ -245,10 +238,9 @@ public class RuleService {
 
         return publicRules.create(rule)
                 .chain(created -> bumpVersion().replaceWith(created))
-                .chain(created -> audits.record(actor,
+                .chain(created -> audits.recordPublicRule(actor,
                                 AuditAction.PUBLIC_RULE_ADDED,
-                                PUBLIC_RULE_TARGET,
-                                created.getId().toString(),
+                                created.getId(),
                                 AuditDetails.publicRule(endpoint, broad))
                         .replaceWith(mapper.toResponse(created)))
                 .invoke(created -> log.info("Public rule {} {} added",

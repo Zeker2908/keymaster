@@ -1260,7 +1260,7 @@
     },
     {
       "name": "07 · Admin: API-клиенты",
-      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}, а clientId (логин) — в {{clientLogin}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 PRINCIPAL_ALREADY_EXISTS.\n\nClient token: POST /v1/auth/token (OAuth2 client_credentials). Клиент аутентифицируется только через HTTP Basic (client_secret_basic); access_token сохраняется в {{clientAccessToken}}, sub — в {{clientPrincipalId}}, roles из JWT — в {{clientRoles}}. Секрет можно заменить через «Rotate client secret» — старые выпущенные access-токены доживут до истечения expires_in.",
+      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}, а clientId (логин) — в {{clientLogin}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 PRINCIPAL_ALREADY_EXISTS.\n\nClient token: POST /v1/auth/token (OAuth2 client_credentials). Клиент аутентифицируется только через HTTP Basic (client_secret_basic); access_token сохраняется в {{accessToken}} (и дублируется в {{clientAccessToken}}), sub — в {{clientPrincipalId}}, roles из JWT — в {{clientRoles}}. Секрет можно заменить через «Rotate client secret» — старые выпущенные access-токены доживут до истечения expires_in.",
       "item": [
         {
           "name": "Create client",
@@ -1363,7 +1363,7 @@
                 }
               ]
             },
-            "description": "Client credentials (grant_type=client_credentials), клиент аутентифицируется через HTTP Basic: clientId — {{clientLogin}}, секрет — {{clientSecret}}. Возвращает access_token (JWT) в {{clientAccessToken}}, sub в {{clientPrincipalId}}, roles в {{clientRoles}}. Ответ с Cache-Control: no-store. Администраторский Bearer не отправляется."
+            "description": "Client credentials (grant_type=client_credentials), клиент аутентифицируется через HTTP Basic: clientId — {{clientLogin}}, секрет — {{clientSecret}}. Возвращает access_token (JWT) в {{accessToken}} (и дублирует в {{clientAccessToken}}), sub в {{clientPrincipalId}}, roles в {{clientRoles}}. Ответ с Cache-Control: no-store. Запрос отправляется без Bearer, но после успеха {{accessToken}} можно использовать для защищённых запросов."
           },
           "response": [],
           "event": [
@@ -1377,6 +1377,7 @@
                   "pm.test('Cache-Control: no-store', () => pm.response.to.have.header('Cache-Control', 'no-store'));",
                   "",
                   "if (pm.response.code === 200 && body.access_token) {",
+                  "  pm.collectionVariables.set('accessToken', body.access_token);",
                   "  pm.collectionVariables.set('clientAccessToken', body.access_token);",
                   "",
                   "  const decodeBase64 = require('atob');",
@@ -1387,8 +1388,8 @@
                   "  pm.collectionVariables.set('clientPrincipalId', claims.sub || '');",
                   "  pm.collectionVariables.set('clientRoles', (claims.roles || []).join(','));",
                   "",
-                  "  pm.test('clientAccessToken сохранён в переменную коллекции', () => {",
-                  "    pm.expect(pm.collectionVariables.get('clientAccessToken')).to.eql(body.access_token);",
+                  "  pm.test('accessToken сохранён в переменную коллекции', () => {",
+                  "    pm.expect(pm.collectionVariables.get('accessToken')).to.eql(body.access_token);",
                   "  });",
                   "}"
                 ]
