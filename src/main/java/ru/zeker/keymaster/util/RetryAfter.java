@@ -2,9 +2,6 @@ package ru.zeker.keymaster.util;
 
 import java.time.Duration;
 
-/**
- * Преобразование {@code Retry-After} (секунды) из длительности ожидания.
- */
 public final class RetryAfter {
 
     private RetryAfter() {

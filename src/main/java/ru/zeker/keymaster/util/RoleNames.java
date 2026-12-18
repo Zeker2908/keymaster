@@ -7,9 +7,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Нормализация имён ролей из запросов и конфигурации.
- */
 public final class RoleNames {
 
     private RoleNames() {

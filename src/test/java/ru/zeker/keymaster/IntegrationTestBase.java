@@ -287,9 +287,6 @@ public abstract class IntegrationTestBase {
                 .await().atMost(TIMEOUT);
     }
 
-    /**
-     * Принципалы, которым назначена роль {@code admin}.
-     */
     protected List<UUID> principalsWithAdminRole() {
         return pool.preparedQuery("""
                         SELECT pr.principal_id
