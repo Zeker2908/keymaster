@@ -19,8 +19,8 @@ import ru.zeker.keymaster.exception.OAuth2Exception;
 import ru.zeker.keymaster.exception.dto.ErrorDetail;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.exception.dto.OAuth2ErrorResponse;
+import ru.zeker.keymaster.util.RetryAfter;
 
-import java.time.Duration;
 import java.util.List;
 
 @Slf4j
@@ -54,7 +54,7 @@ public class GlobalExceptionMapper {
         }
 
         return Response.fromResponse(response)
-                .header(RETRY_AFTER, retryAfterSeconds(exception.getRetryAfter()))
+                .header(RETRY_AFTER, Long.toString(RetryAfter.seconds(exception.getRetryAfter())))
                 .build();
     }
 
@@ -96,16 +96,16 @@ public class GlobalExceptionMapper {
 
         ErrorResponse body = errorResponseFactory.createBody(
                 statusCode,
-                status != null ? status.getReasonPhrase() : "HTTP Error",
-                status != null ? status.getReasonPhrase() : "Request failed",
+                statusReason(status),
+                statusReason(status),
                 List.of(),
                 uriInfo
         );
 
+
         return Response.fromResponse(originalResponse)
                 .type(MediaType.APPLICATION_JSON_TYPE)
                 .entity(body)
-                .header("Content-Length", null)
                 .build();
     }
 
@@ -153,8 +153,7 @@ public class GlobalExceptionMapper {
         return uriInfo.getRequestUri().getRawPath();
     }
 
-    private static String retryAfterSeconds(Duration retryAfter) {
-        long seconds = Math.max(1, (retryAfter.toMillis() + 999) / 1000);
-        return Long.toString(seconds);
+    private static String statusReason(Response.Status status) {
+        return status != null ? status.getReasonPhrase() : "HTTP Error";
     }
 }

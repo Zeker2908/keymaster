@@ -24,6 +24,13 @@ public final class Secrets {
         if (secret != null) Arrays.fill(secret, (byte) 0);
     }
 
+    /**
+     * Приводит пароль к NFKC. Контракт: если нормализация не требуется, возвращается
+     * исходный массив; если требуется — исходный массив затирается, а возвращается
+     * новый. Вызывающий код не должен использовать {@code raw} после вызова, а
+     * возвращённый массив обязан затереть сам. Если исходный массив ещё нужен,
+     * передавайте копию ({@code raw.clone()}).
+     */
     public static char[] normalize(char[] raw) {
         CharBuffer view = CharBuffer.wrap(raw);
         if (Normalizer.isNormalized(view, Normalizer.Form.NFKC)) {

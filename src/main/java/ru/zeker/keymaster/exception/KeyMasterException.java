@@ -57,4 +57,8 @@ public class KeyMasterException extends RuntimeException {
         this.details = details == null ? List.of() : List.copyOf(details);
         this.retryAfter = retryAfter;
     }
+
+    public boolean hasCode(ErrorCode expected) {
+        return code == expected;
+    }
 }

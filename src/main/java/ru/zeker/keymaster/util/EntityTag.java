@@ -1,10 +1,7 @@
 package ru.zeker.keymaster.util;
 
 import org.apache.commons.lang3.StringUtils;
-import ru.zeker.keymaster.domain.Consts;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 /**
@@ -32,12 +29,8 @@ public final class EntityTag {
      * <a href="https://www.rfc-editor.org/rfc/rfc9110#section-8.8.3">RFC 9110</a>.
      */
     public static String of(byte[] body) {
-        try {
-            byte[] digest = MessageDigest.getInstance(Consts.SHA_256).digest(body);
-            return "\"" + HexFormat.of().formatHex(digest, 0, BYTES) + "\"";
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(Consts.SHA_256 + " is not available", e);
-        }
+        byte[] digest = Secrets.sha256(body);
+        return "\"" + HexFormat.of().formatHex(digest, 0, BYTES) + "\"";
     }
 
     /**

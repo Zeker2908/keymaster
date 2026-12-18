@@ -8,6 +8,7 @@ import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import ru.zeker.keymaster.domain.context.Actor;
+import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -30,7 +31,7 @@ public class BootstrapAdminService {
                 .chain(exists -> {
                     if (exists) return Uni.createFrom().item(false);
 
-                    NewUserRequest request = new NewUserRequest(login, password.toCharArray(), List.of("admin"));
+                    NewUserRequest request = new NewUserRequest(login, password.toCharArray(), List.of(Role.ADMIN_ROLE));
                     Set<ConstraintViolation<NewUserRequest>> violations = validator.validate(request);
 
                     if (!violations.isEmpty()) {
@@ -51,7 +52,7 @@ public class BootstrapAdminService {
 
     private boolean isLoginConflict(Throwable failure) {
         return failure instanceof KeyMasterException e
-                && e.getCode() == ErrorCode.PRINCIPAL_ALREADY_EXISTS;
+                && e.hasCode(ErrorCode.PRINCIPAL_ALREADY_EXISTS);
     }
 
     private Uni<Boolean> failIfStillNoAdmin(Throwable failure) {

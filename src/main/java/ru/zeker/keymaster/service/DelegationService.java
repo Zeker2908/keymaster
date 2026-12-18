@@ -5,13 +5,11 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import ru.zeker.keymaster.config.RulesConfig;
 import ru.zeker.keymaster.domain.AuditAction;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.entity.Role;
-import ru.zeker.keymaster.domain.entity.RoleRule;
-import ru.zeker.keymaster.domain.rules.PathPattern;
-import ru.zeker.keymaster.domain.rules.RulePatternException;
+import ru.zeker.keymaster.domain.rules.RulePolicy;
+import ru.zeker.keymaster.domain.rules.StoredRules;
 import ru.zeker.keymaster.dto.response.RoleResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -33,19 +31,19 @@ public class DelegationService {
     private final RoleDelegationRepository delegations;
     private final RoleRuleRepository roleRules;
     private final AuditService audits;
-    private final RulesConfig rulesConfig;
+    private final RulePolicy policy;
 
     public Uni<List<RoleResponse>> list(String managerName) {
         return Panache.withSession(() -> findRole(managerName)
                 .call(this::ensureNotProtected)
                 .chain(manager -> delegations.findAssignableRolesByManagerId(manager.getId()))
                 .map(assignable -> assignable.stream()
-                        .map(role -> new RoleResponse(role.getName()))
+                        .map(RoleResponse::new)
                         .toList()));
     }
 
     public Uni<Void> add(Actor actor, String managerName, String assignableName) {
-        log.info("Adding delegation '{}' -> '{}'", managerName, assignableName);
+        log.debug("Adding delegation '{}' -> '{}'", managerName, assignableName);
 
         return Panache.withTransaction(() -> lockRoles(managerName, assignableName)
                 .chain(locked -> {
@@ -68,7 +66,7 @@ public class DelegationService {
     }
 
     public Uni<Void> remove(Actor actor, String managerName, String assignableName) {
-        log.info("Removing delegation '{}' -> '{}'", managerName, assignableName);
+        log.debug("Removing delegation '{}' -> '{}'", managerName, assignableName);
 
         return Panache.withTransaction(() -> findRole(managerName)
                 .chain(manager -> findRole(assignableName)
@@ -111,7 +109,7 @@ public class DelegationService {
     }
 
     private Uni<Void> ensureNotProtected(Role role) {
-        if (Role.ADMIN_ROLE.equals(role.getName()) || Role.ACCOUNT_ROLE.equals(role.getName())) {
+        if (role.isProtected()) {
             return fail(ErrorCode.ROLE_PROTECTED,
                     "Role '" + role.getName() + "' cannot participate in delegations");
         }
@@ -136,11 +134,11 @@ public class DelegationService {
     }
 
     private Uni<Void> ensureSafe(Role assignable) {
-        return roleRules.findByRoleId(assignable.getId())
-                .chain(rules -> {
-                    boolean unsafe = rules.stream()
-                            .map(DelegationService::storedPath)
-                            .anyMatch(this::isAdminPath);
+        return roleRules.findPathsByRoleId(assignable.getId())
+                .chain(paths -> {
+                    boolean unsafe = paths.stream()
+                            .map(StoredRules::path)
+                            .anyMatch(policy::isOnAdminPath);
 
                     if (unsafe) {
                         return fail(ErrorCode.DELEGATION_UNSAFE,
@@ -150,20 +148,6 @@ public class DelegationService {
 
                     return Uni.createFrom().voidItem();
                 });
-    }
-
-    private boolean isAdminPath(PathPattern path) {
-        return rulesConfig.policy().protectedAdminPrefixes().stream()
-                .anyMatch(path::canMatchUnder);
-    }
-
-    private static PathPattern storedPath(RoleRule rule) {
-        try {
-            return PathPattern.parse(rule.getPath());
-        } catch (RulePatternException e) {
-            log.error("Stored rule {} {} is invalid: {}", rule.getMethod(), rule.getPath(), e.getMessage());
-            throw new KeyMasterException(ErrorCode.RULES_UNAVAILABLE);
-        }
     }
 
     private static <T> Uni<T> fail(ErrorCode code, String message) {

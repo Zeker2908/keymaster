@@ -18,7 +18,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
-import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
@@ -30,9 +29,9 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
+import ru.zeker.keymaster.annotation.NoStore;
 import ru.zeker.keymaster.annotation.RequireAdmin;
 import ru.zeker.keymaster.annotation.RequireIdentity;
-import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.NewClientRequest;
@@ -302,6 +301,7 @@ public class AdminResource {
     @POST
     @Path("/clients")
     @RequireAdmin
+    @NoStore
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(
             summary = "Создать API-клиента",
@@ -327,7 +327,6 @@ public class AdminResource {
         return clients.create(context.actor(), request)
                 .map(client -> Response.created(
                                 UriBuilder.fromPath("/v1/admin/principals/{id}").build(client.id()))
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .entity(client)
                         .build());
     }
@@ -335,6 +334,7 @@ public class AdminResource {
     @POST
     @Path("/clients/{id}/secret")
     @RequireAdmin
+    @NoStore
     @Operation(
             summary = "Ротировать секрет API-клиента",
             description = "Заменяет секрет клиента и возвращает новый секрет один раз."
@@ -356,9 +356,7 @@ public class AdminResource {
     )
     public Uni<Response> rotateClientSecret(@PathParam("id") UUID id) {
         return clients.rotateSecret(context.actor(), id)
-                .map(secret -> Response.ok(secret)
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
-                        .build());
+                .map(sec -> Response.ok(sec).build());
     }
 
     @POST

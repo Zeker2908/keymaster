@@ -21,6 +21,14 @@ public record RulePolicy(
         protectedRulesPaths = copyAndValidate(protectedRulesPaths, "protectedRulesPaths");
     }
 
+    /**
+     * Путь попадает под административный префикс, если совпадает с ним
+     * или вложен в него.
+     */
+    public boolean isOnAdminPath(PathPattern path) {
+        return protectedAdminPrefixes.stream().anyMatch(path::canMatchUnder);
+    }
+
     private static List<String> copyAndValidate(List<String> values, String name) {
         if (values == null || values.isEmpty()) {
             throw new IllegalArgumentException(name + " must not be empty");

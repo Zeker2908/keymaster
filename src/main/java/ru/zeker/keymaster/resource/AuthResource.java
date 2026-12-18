@@ -23,7 +23,7 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirementsSet;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.jboss.resteasy.reactive.RestForm;
-import ru.zeker.keymaster.domain.Consts;
+import ru.zeker.keymaster.annotation.NoStore;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.domain.oauth.TokenRequest;
 import ru.zeker.keymaster.domain.oauth.TokenRequestParser;
@@ -35,7 +35,6 @@ import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.dto.response.WebTokenResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
-import ru.zeker.keymaster.exception.OAuth2Exception;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.exception.dto.OAuth2ErrorResponse;
 import ru.zeker.keymaster.service.AuthService;
@@ -46,6 +45,7 @@ import ru.zeker.keymaster.service.TokenService;
 import java.util.List;
 import java.util.Optional;
 
+@NoStore
 @Path("/v1/auth")
 @ApplicationScoped
 @Produces(MediaType.APPLICATION_JSON)
@@ -84,7 +84,6 @@ public class AuthResource {
     public Uni<Response> login(@NotNull @Valid LoginRequest request) {
         return auth.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(tokenResponse)
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 
@@ -113,7 +112,6 @@ public class AuthResource {
     public Uni<Response> loginWeb(@NotNull @Valid LoginRequest request) {
         return auth.login(context.actor(), request)
                 .map(tokenResponse -> Response.ok(WebTokenResponse.of(tokenResponse))
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.refreshToken(tokenResponse.refreshToken()))
                         .build());
     }
@@ -161,7 +159,6 @@ public class AuthResource {
 
         return tokens.issue(context.actor(), request)
                 .map(tokenResponse -> Response.ok(tokenResponse)
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .header("Pragma", "no-cache")
                         .build());
     }
@@ -186,7 +183,6 @@ public class AuthResource {
     public Uni<Response> refresh(@NotNull @Valid RefreshRequest request) {
         return auth.refresh(request.refreshToken())
                 .map(tokenResponse -> Response.ok(tokenResponse)
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 
@@ -212,7 +208,6 @@ public class AuthResource {
                 .orElseGet(() -> Uni.createFrom().failure(
                         new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN)))
                 .map(tokenResponse -> Response.ok(WebTokenResponse.of(tokenResponse))
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.refreshToken(tokenResponse.refreshToken()))
                         .build());
     }
@@ -232,7 +227,6 @@ public class AuthResource {
                 .map(auth::logout)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 
@@ -248,7 +242,6 @@ public class AuthResource {
                 .map(auth::logout)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.clearRefreshToken())
                         .build());
     }
@@ -268,7 +261,6 @@ public class AuthResource {
                 .map(auth::logoutAll)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 
@@ -284,7 +276,6 @@ public class AuthResource {
                 .map(auth::logoutAll)
                 .orElseGet(() -> Uni.createFrom().voidItem())
                 .replaceWith(Response.noContent()
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .cookie(cookies.clearRefreshToken())
                         .build());
     }
@@ -310,7 +301,6 @@ public class AuthResource {
     public Uni<Response> resetPassword(@NotNull @Valid ResetPasswordRequest request) {
         return principals.resetPassword(context.actor(), request)
                 .replaceWith(Response.noContent()
-                        .header(HttpHeaders.CACHE_CONTROL, Consts.NO_STORE)
                         .build());
     }
 }

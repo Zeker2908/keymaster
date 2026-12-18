@@ -41,18 +41,13 @@ public class TokenService {
         String clientId = request.credentials().clientId();
         String clientSecret = request.credentials().clientSecret();
 
-        ThrottleTicket ticket;
-        try {
-            ticket = throttle.acquire(actor.clientIp(), clientId);
-        } catch (RuntimeException e) {
-            return Uni.createFrom().failure(e);
-        }
+        ThrottleTicket ticket = throttle.acquire(actor.clientIp(), clientId);
 
         return Panache.withSession(() -> principals.findClientSubjectByLogin(clientId))
                 .chain(subject -> authenticate(subject, clientSecret))
                 .onItem().invoke(() -> {
                     ticket.success();
-                    log.info("Client token issued: clientId={}", clientId);
+                    log.debug("Client token issued: clientId={}", clientId);
                 })
                 .onFailure(failure -> !isInvalidClient(failure)).invoke(ticket::refund)
                 .onFailure().transform(TokenService::toOAuthError);
@@ -81,7 +76,7 @@ public class TokenService {
 
     private static boolean isInvalidClient(Throwable failure) {
         return failure instanceof OAuth2Exception exception
-                && exception.getError() == OAuth2ErrorCode.INVALID_CLIENT;
+                && exception.hasError(OAuth2ErrorCode.INVALID_CLIENT);
     }
 
     static Throwable toOAuthError(Throwable failure) {
@@ -89,7 +84,7 @@ public class TokenService {
             return failure;
         }
         if (failure instanceof KeyMasterException exception
-                && exception.getCode() == ErrorCode.TOO_MANY_REQUESTS) {
+                && exception.hasCode(ErrorCode.TOO_MANY_REQUESTS)) {
             return failure;
         }
         if (failure instanceof KeyMasterException exception

@@ -23,4 +23,8 @@ public class OAuth2Exception extends RuntimeException {
         super(description != null ? description : error.getDefaultDescription(), cause);
         this.error = error;
     }
+
+    public boolean hasError(OAuth2ErrorCode expected) {
+        return error == expected;
+    }
 }

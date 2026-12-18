@@ -11,6 +11,7 @@ import ru.zeker.keymaster.domain.entity.Role;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -43,8 +44,9 @@ public class PrincipalRoleRepository implements PanacheRepositoryBase<PrincipalR
     }
 
     public Uni<Boolean> existsByPrincipalIdAndRoleId(UUID principalId, UUID roleId) {
-        return count("principal.id = ?1 and role.id = ?2", principalId, roleId)
-                .map(count -> count > 0);
+        return find("principal.id = ?1 and role.id = ?2", principalId, roleId)
+                .firstResult()
+                .map(Objects::nonNull);
     }
 
     public Uni<Boolean> assign(UUID principalId, UUID roleId) {
@@ -61,8 +63,9 @@ public class PrincipalRoleRepository implements PanacheRepositoryBase<PrincipalR
     }
 
     public Uni<Boolean> existsActiveAdmin() {
-        return count("role.name = ?1 and principal.status = ?2", "admin", PrincipalStatus.ACTIVE)
-                .map(count -> count > 0);
+        return find("role.name = ?1 and principal.status = ?2", Role.ADMIN_ROLE, PrincipalStatus.ACTIVE)
+                .firstResult()
+                .map(Objects::nonNull);
     }
 
     public Uni<Long> countActiveByRoleIdExcludingPrincipal(UUID roleId, UUID principalId) {

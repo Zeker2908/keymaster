@@ -120,7 +120,7 @@ public class RefreshTokenRepository implements PanacheRepositoryBase<RefreshToke
         return getSession()
                 .chain(session -> session.createNativeQuery("""
                                 select id
-                                from keymaster.principal
+                                from {h-schema}principal
                                 where id = :principalId
                                 for update
                                 """, UUID.class)

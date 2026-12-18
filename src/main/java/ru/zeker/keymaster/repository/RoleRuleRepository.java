@@ -19,6 +19,12 @@ public class RoleRuleRepository implements PanacheRepositoryBase<RoleRule, UUID>
         return find("role.id = ?1 order by path, method", roleId).list();
     }
 
+    public Uni<List<String>> findPathsByRoleId(UUID roleId) {
+        return find("select rr.path from RoleRule rr where rr.role.id = ?1 order by rr.path", roleId)
+                .project(String.class)
+                .list();
+    }
+
     public Uni<RoleRule> findByIdAndRoleId(UUID id, UUID roleId) {
         return find("id = ?1 and role.id = ?2", id, roleId).firstResult();
     }

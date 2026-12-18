@@ -1,7 +1,6 @@
 package ru.zeker.keymaster.service;
 
 import io.quarkus.hibernate.reactive.panache.Panache;
-import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +34,7 @@ import ru.zeker.keymaster.service.throttle.ThrottleTicket;
 import ru.zeker.keymaster.service.throttle.UserCreationThrottle;
 import ru.zeker.keymaster.util.AuditDetails;
 import ru.zeker.keymaster.util.PasswordPolicy;
+import ru.zeker.keymaster.util.RoleNames;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Clock;
@@ -42,10 +42,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Slf4j
 @ApplicationScoped
@@ -72,14 +70,14 @@ public class PrincipalService {
             return Uni.createFrom().nullItem();
         }
 
-        log.info("Finding user '{}'", normalized);
+        log.debug("Finding user '{}'", normalized);
 
         return Panache.withSession(() -> principals.findSubjectByLogin(normalized)
                 .onItem().invoke(subject -> {
                     if (subject == null) {
-                        log.warn("User '{}' not found", normalized);
+                        log.debug("User '{}' not found", normalized);
                     } else {
-                        log.info("User '{}' found, id={}", normalized, subject.userId());
+                        log.debug("User '{}' found, id={}", normalized, subject.userId());
                     }
                 }));
     }
@@ -89,13 +87,13 @@ public class PrincipalService {
     }
 
     public Uni<PrincipalResponse> getPrincipalById(UUID id) {
-        log.info("Searching for principal, id={}", id);
+        log.debug("Searching for principal, id={}", id);
         return Panache.withSession(() -> principals.findById(id)
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.PRINCIPAL_NOT_FOUND))
                 .chain(principal -> principalRoles.findRolesByPrincipalId(id)
                         .map(principalRoles -> mapper.toPrincipalResponse(principal, principalRoles)))
-                .invoke(() -> log.info("Principal found, id={}", id)));
+                .invoke(() -> log.debug("Principal found, id={}", id)));
     }
 
     public Uni<PageResponse<PrincipalResponse>> getAllPrincipalsPageable(int page, int size) {
@@ -120,6 +118,11 @@ public class PrincipalService {
                         .toList());
     }
 
+    /**
+     * Создаёт пользователя без проверки делегаций и лимита частоты.
+     * Только для системного bootstrap ({@code Actor.SYSTEM}); HTTP-запросы
+     * должны использовать {@link #create(Actor, List, NewUserRequest)}.
+     */
     public Uni<UserResponse> create(Actor actor, NewUserRequest request) {
         return createWithoutLimit(actor, request);
     }
@@ -164,9 +167,7 @@ public class PrincipalService {
 
     private Uni<Set<String>> allowedRoleNames(List<String> actorRoles) {
         return Panache.withSession(() -> delegations.findAssignableRolesByManagerNames(actorRoles))
-                .map(roles -> roles.stream()
-                        .map(Role::getName)
-                        .collect(Collectors.toCollection(LinkedHashSet::new)));
+                .map(LinkedHashSet::new);
     }
 
     private static Uni<Void> checkDelegation(List<String> requested, Set<String> allowed) {
@@ -194,26 +195,19 @@ public class PrincipalService {
     }
 
     private static List<String> normalizeRequested(List<String> roles) {
-        if (roles == null) {
-            return List.of();
-        }
-
-        return roles.stream()
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(role -> !role.isEmpty() && !Role.ACCOUNT_ROLE.equals(role))
-                .distinct()
+        return RoleNames.normalize(roles).stream()
+                .filter(role -> !Role.ACCOUNT_ROLE.equals(role))
                 .toList();
     }
 
     private static boolean isInfrastructureFailure(Throwable failure) {
         return failure instanceof KeyMasterException e
-                && e.getCode() == ErrorCode.SERVICE_OVERLOADED;
+                && e.hasCode(ErrorCode.SERVICE_OVERLOADED);
     }
 
     private static boolean isLoginConflict(Throwable failure) {
         return failure instanceof KeyMasterException e
-                && e.getCode() == ErrorCode.PRINCIPAL_ALREADY_EXISTS;
+                && e.hasCode(ErrorCode.PRINCIPAL_ALREADY_EXISTS);
     }
 
     public Uni<Void> assignRole(Actor actor, UUID principalId, String roleName) {
@@ -226,13 +220,13 @@ public class PrincipalService {
                                 .onItem().ifNull().failWith(() ->
                                         new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
                                 .chain(role -> {
-                                    if (isRoleForbiddenForClient(principal, role)) {
+                                    if (principal.getKind() == PrincipalKind.CLIENT && role.isProtected()) {
                                         return Uni.createFrom().failure(
                                                 new KeyMasterException(ErrorCode.ROLE_FORBIDDEN,
                                                         "Role '" + roleName
                                                                 + "' is not allowed for API clients"));
                                     }
-                                    return linkRole(actor, principal, role).replaceWithVoid();
+                                    return roles.link(actor, principal, role).replaceWithVoid();
                                 })))
                 .replaceWithVoid();
     }
@@ -314,12 +308,12 @@ public class PrincipalService {
 
         log.info("Reset own password user id={}", userId);
 
-        return Panache.withSession(() -> principals.findSubjectById(userId)
+        return Panache.withSession(() -> principals.findUserWithSecretById(userId)
                 .onItem().ifNull().failWith(() -> {
                     Secrets.wipe(request.oldPassword());
                     return new KeyMasterException(ErrorCode.UNAUTHORIZED, "Missing or invalid user identity");
                 })
-                .chain(subject -> hasher.verify(subject.secretHash(), request.oldPassword())
+                .chain(found -> hasher.verify(found.secretHash(), request.oldPassword())
                         .chain(valid -> {
                             if (!valid) {
                                 Secrets.wipe(request.newPassword());
@@ -327,14 +321,9 @@ public class PrincipalService {
                                 return Uni.createFrom().failure(new KeyMasterException(
                                         ErrorCode.INVALID_CREDENTIALS, "Invalid current password"));
                             }
-                            return principals.findById(userId)
-                                    .onItem().ifNull().failWith(() -> {
-                                        Secrets.wipe(request.newPassword());
-                                        return new KeyMasterException(ErrorCode.UNAUTHORIZED,
-                                                "Missing or invalid user identity");
-                                    });
-                        })
-                        .chain(user -> changePassword(actor, user, request))));
+                            return Uni.createFrom().item(found.principal());
+                        }))
+                .chain(user -> changePassword(actor, user, request)));
     }
 
     private Uni<Void> changePassword(Actor actor, Principal user, ResetPasswordRequest request) {
@@ -375,11 +364,6 @@ public class PrincipalService {
                 .chain(() -> audits.recordPrincipal(actor, action, principal, details));
     }
 
-    private static boolean isRoleForbiddenForClient(Principal principal, Role role) {
-        return principal.getKind() == PrincipalKind.CLIENT
-                && (Role.ADMIN_ROLE.equals(role.getName()) || Role.ACCOUNT_ROLE.equals(role.getName()));
-    }
-
     private static AuditAction disabledAction(Principal principal) {
         return principal.getKind() == PrincipalKind.CLIENT
                 ? AuditAction.CLIENT_DISABLED
@@ -393,11 +377,11 @@ public class PrincipalService {
     }
 
     private Uni<Void> revokeWithAdminGuard(Actor actor, Principal principal, Role role) {
-        if (Role.ACCOUNT_ROLE.equals(role.getName())) {
+        if (role.isAccount()) {
             return Uni.createFrom().failure(new KeyMasterException(ErrorCode.ROLE_NOT_REVOCABLE));
         }
 
-        if (!Role.ADMIN_ROLE.equals(role.getName())) {
+        if (!role.isAdmin()) {
             return unlinkRole(actor, principal, role);
         }
 
@@ -439,7 +423,7 @@ public class PrincipalService {
                                     AuditDetails.userCreated(principal.getLogin(), resolved)))
                             .chain(() -> credentials.persist(mapper.toCredential(principal, hash)))
                             .invoke(() -> log.debug("Credential persisted for user '{}'", principal.getLogin()))
-                            .chain(() -> assignRoles(actor, principal, resolved))
+                            .chain(() -> roles.linkAll(actor, principal, resolved))
                             .map(applied -> mapper.toResponse(principal, applied));
                 });
     }
@@ -451,23 +435,6 @@ public class PrincipalService {
             names.addAll(requested);
         }
         return roles.resolve(names);
-    }
-
-    private Uni<List<Role>> assignRoles(Actor actor, Principal principal, List<Role> resolved) {
-        return Multi.createFrom().iterable(resolved)
-                .onItem().transformToUniAndConcatenate(role -> linkRole(actor, principal, role))
-                .collect().asList();
-    }
-
-    private Uni<Role> linkRole(Actor actor, Principal principal, Role role) {
-        return principalRoles.assign(principal.getId(), role.getId())
-                .invoke(assigned -> log.debug("Role '{}' {} principal '{}'",
-                        role.getName(), assigned ? "linked to" : "already linked to", principal.getLogin()))
-                .chain(assigned -> assigned
-                        ? audits.recordPrincipal(actor, AuditAction.ROLE_ASSIGNED, principal,
-                        AuditDetails.role(role))
-                        : Uni.createFrom().voidItem())
-                .replaceWith(role);
     }
 
     private static List<String> roleNames(List<Role> roles) {

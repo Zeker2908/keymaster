@@ -18,7 +18,13 @@ import java.util.List;
 public interface RulesConfig {
 
     @Positive
+    int maxRoles();
+
+    @Positive
     int maxRulesPerRole();
+
+    @Positive
+    int maxPublicRules();
 
     @Positive
     int maxTotalRules();
@@ -34,7 +40,7 @@ public interface RulesConfig {
     String protectedRulesPaths();
 
     default RuleLimits limits() {
-        return new RuleLimits(1_000, maxRulesPerRole(), maxTotalRules(), maxTotalRules(), maxPathLength());
+        return new RuleLimits(maxRoles(), maxRulesPerRole(), maxPublicRules(), maxTotalRules(), maxPathLength());
     }
 
     default RulePolicy policy() {

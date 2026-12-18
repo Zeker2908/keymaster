@@ -1,7 +1,6 @@
 package ru.zeker.keymaster.service;
 
 import io.quarkus.hibernate.reactive.panache.Panache;
-import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +19,6 @@ import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.mapper.PrincipalMapper;
 import ru.zeker.keymaster.repository.CredentialRepository;
 import ru.zeker.keymaster.repository.PrincipalRepository;
-import ru.zeker.keymaster.repository.PrincipalRoleRepository;
 import ru.zeker.keymaster.util.AuditDetails;
 
 import java.security.SecureRandom;
@@ -34,7 +32,6 @@ public class ClientService {
 
     private final PrincipalRepository principals;
     private final CredentialRepository credentials;
-    private final PrincipalRoleRepository principalRoles;
     private final RoleService roles;
     private final AuditService audits;
     private final PrincipalMapper mapper;
@@ -87,7 +84,7 @@ public class ClientService {
                 .call(() -> audits.recordClient(actor, AuditAction.CLIENT_CREATED, principal,
                         AuditDetails.clientCreated(principal.getLogin(), resolved)))
                 .chain(() -> credentials.persist(mapper.toCredential(principal, secretHash)))
-                .chain(() -> assignRoles(actor, principal, resolved))
+                .chain(() -> roles.linkAll(actor, principal, resolved))
                 .map(applied -> mapper.toClientResponse(principal, applied, secret))
                 .invoke(response -> log.info("API client '{}' created, id={}",
                         response.clientId(), response.id()));
@@ -99,7 +96,7 @@ public class ClientService {
         }
 
         for (String roleName : requested) {
-            if (Role.ADMIN_ROLE.equals(roleName) || Role.ACCOUNT_ROLE.equals(roleName)) {
+            if (Role.isProtected(roleName)) {
                 return Uni.createFrom().failure(
                         new KeyMasterException(ErrorCode.ROLE_FORBIDDEN,
                                 "Role '" + roleName + "' is not allowed for API clients"));
@@ -108,20 +105,4 @@ public class ClientService {
 
         return roles.resolve(requested);
     }
-
-    private Uni<List<Role>> assignRoles(Actor actor, Principal principal, List<Role> resolved) {
-        return Multi.createFrom().iterable(resolved)
-                .onItem().transformToUniAndConcatenate(role -> linkRole(actor, principal, role))
-                .collect().asList();
-    }
-
-    private Uni<Role> linkRole(Actor actor, Principal principal, Role role) {
-        return principalRoles.assign(principal.getId(), role.getId())
-                .chain(assigned -> assigned
-                        ? audits.recordPrincipal(actor, AuditAction.ROLE_ASSIGNED, principal,
-                        AuditDetails.role(role))
-                        : Uni.createFrom().voidItem())
-                .replaceWith(role);
-    }
-
 }

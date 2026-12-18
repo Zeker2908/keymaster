@@ -8,7 +8,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import ru.zeker.keymaster.config.RulesConfig;
 import ru.zeker.keymaster.domain.AuditAction;
 import ru.zeker.keymaster.domain.Consts;
 import ru.zeker.keymaster.domain.context.Actor;
@@ -18,12 +17,15 @@ import ru.zeker.keymaster.domain.entity.RoleRule;
 import ru.zeker.keymaster.domain.rules.PathPattern;
 import ru.zeker.keymaster.domain.rules.RoleRules;
 import ru.zeker.keymaster.domain.rules.RuleEndpoint;
+import ru.zeker.keymaster.domain.rules.RuleLimits;
 import ru.zeker.keymaster.domain.rules.RuleMethod;
 import ru.zeker.keymaster.domain.rules.RulePatternException;
+import ru.zeker.keymaster.domain.rules.RulePolicy;
 import ru.zeker.keymaster.domain.rules.RuleRow;
 import ru.zeker.keymaster.domain.rules.RuleSet;
 import ru.zeker.keymaster.domain.rules.RuleViolation;
 import ru.zeker.keymaster.domain.rules.RulesValidator;
+import ru.zeker.keymaster.domain.rules.StoredRules;
 import ru.zeker.keymaster.dto.request.NewRuleRequest;
 import ru.zeker.keymaster.dto.response.RuleResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
@@ -58,7 +60,8 @@ public class RuleService {
     private final PublicRuleRepository publicRules;
     private final RulesStateRepository rulesState;
     private final AuditService audits;
-    private final RulesConfig config;
+    private final RuleLimits limits;
+    private final RulePolicy policy;
 
     void warnBroadPublicRulesAtStartup(@Observes StartupEvent event) throws Throwable {
         try {
@@ -69,7 +72,7 @@ public class RuleService {
                             .fail());
 
             stored.stream()
-                    .map(rule -> storedEndpoint(rule.getMethod(), rule.getPath()))
+                    .map(rule -> StoredRules.endpoint(rule.getMethod(), rule.getPath()))
                     .filter(RuleService::isBroad)
                     .forEach(rule -> log.warn("Broad public rule is configured: {} {}",
                             rule.method().value(), rule.path().value()));
@@ -97,7 +100,7 @@ public class RuleService {
                 .chain(() -> roles.findByName(roleName))
                 .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
                 .chain(role -> {
-                    if (isProtectedRole(role)) {
+                    if (role.isProtected()) {
                         return fail(ErrorCode.ROLE_PROTECTED);
                     }
 
@@ -114,7 +117,7 @@ public class RuleService {
                         .chain(() -> roles.findByName(roleName))
                         .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
                         .chain(role -> {
-                            if (isProtectedRole(role)) {
+                            if (role.isProtected()) {
                                 return fail(ErrorCode.ROLE_PROTECTED);
                             }
 
@@ -125,7 +128,7 @@ public class RuleService {
                                             return fail(ErrorCode.RULE_PROTECTED);
                                         }
 
-                                        RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
+                                        RuleEndpoint endpoint = StoredRules.endpoint(rule.getMethod(), rule.getPath());
                                         return loadRuleSet()
                                                 .chain(current -> {
                                                     ensureWritable(current.removeRoleRule(roleName, endpoint));
@@ -165,7 +168,7 @@ public class RuleService {
                                 return fail(ErrorCode.RULE_PROTECTED);
                             }
 
-                            RuleEndpoint endpoint = storedEndpoint(rule.getMethod(), rule.getPath());
+                            RuleEndpoint endpoint = StoredRules.endpoint(rule.getMethod(), rule.getPath());
                             return loadRuleSet()
                                     .chain(current -> {
                                         ensureWritable(current.removePublicRule(endpoint));
@@ -285,11 +288,11 @@ public class RuleService {
 
         for (RoleRule row : roleRows) {
             byRole.computeIfAbsent(row.getRole().getName(), ignored -> new ArrayList<>())
-                    .add(storedEndpoint(row.getMethod(), row.getPath()));
+                    .add(StoredRules.endpoint(row.getMethod(), row.getPath()));
         }
 
         List<RuleEndpoint> publicEndpoints = publicRows.stream()
-                .map(row -> storedEndpoint(row.getMethod(), row.getPath()))
+                .map(row -> StoredRules.endpoint(row.getMethod(), row.getPath()))
                 .toList();
 
         return toRuleSet(byRole, publicEndpoints);
@@ -310,7 +313,7 @@ public class RuleService {
                 continue;
             }
 
-            RuleEndpoint endpoint = storedEndpoint(row.method(), row.path());
+            RuleEndpoint endpoint = StoredRules.endpoint(row.method(), row.path());
 
             switch (row.kind()) {
                 case "role" -> byRole.computeIfAbsent(row.roleName(), ignored -> new ArrayList<>())
@@ -347,9 +350,9 @@ public class RuleService {
             details.add(new ErrorDetail("path", e.reason()));
         }
 
-        if (path != null && path.length() > config.maxPathLength()) {
+        if (path != null && path.length() > limits.maxPathLength()) {
             details.add(new ErrorDetail("path",
-                    "must not exceed " + config.maxPathLength() + " characters"));
+                    "must not exceed " + limits.maxPathLength() + " characters"));
         }
 
         if (!details.isEmpty()) {
@@ -359,18 +362,9 @@ public class RuleService {
         return new RuleEndpoint(method, path);
     }
 
-    private RuleEndpoint storedEndpoint(String method, String path) {
-        try {
-            return RuleEndpoint.parse(method, path);
-        } catch (RulePatternException e) {
-            log.error("Stored rule is invalid: {}", e.getMessage());
-            throw new KeyMasterException(ErrorCode.RULES_UNAVAILABLE);
-        }
-    }
-
     private void ensureWritable(RuleSet ruleSet) {
         List<RuleViolation> violations = RulesValidator.validate(
-                ruleSet, config.limits(), config.policy());
+                ruleSet, limits, policy);
         if (violations.isEmpty()) {
             return;
         }
@@ -395,7 +389,7 @@ public class RuleService {
 
     private void ensureReadable(RuleSet ruleSet) {
         List<RuleViolation> violations = RulesValidator.validate(
-                ruleSet, config.limits(), config.policy());
+                ruleSet, limits, policy);
         if (!violations.isEmpty()) {
             log.error("Stored rule set is invalid: {}", violations);
             throw new KeyMasterException(ErrorCode.RULES_UNAVAILABLE);
@@ -410,16 +404,11 @@ public class RuleService {
     }
 
     private boolean isOnAdminPath(RuleEndpoint endpoint) {
-        return config.policy().protectedAdminPrefixes().stream()
-                .anyMatch(prefix -> endpoint.path().canMatchUnder(prefix));
+        return policy.isOnAdminPath(endpoint.path());
     }
 
     private static boolean isBroad(RuleEndpoint endpoint) {
         return endpoint.method().isAny() || endpoint.path().value().contains("**");
-    }
-
-    private static boolean isProtectedRole(Role role) {
-        return Role.ADMIN_ROLE.equals(role.getName()) || Role.ACCOUNT_ROLE.equals(role.getName());
     }
 
     private static KeyMasterException invalidRule(ErrorDetail detail) {

@@ -6,6 +6,8 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import ru.zeker.keymaster.domain.PrincipalKind;
+import ru.zeker.keymaster.domain.PrincipalStatus;
+import ru.zeker.keymaster.domain.PrincipalWithSecret;
 import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.response.PageResponse;
@@ -67,6 +69,22 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
 
     public Uni<Subject> findSubjectById(UUID id) {
         return findSubject(SUBJECT_SQL.formatted("p.id = :id", PrincipalKind.USER), "id", id);
+    }
+
+    public Uni<PrincipalWithSecret> findUserWithSecretById(UUID id) {
+        return getSession()
+                .chain(session -> session.createQuery("""
+                                select p, c.secretHash
+                                from Principal p, Credential c
+                                where p.id = :id
+                                  and c.principalId = p.id
+                                  and p.kind = :kind
+                                  and p.status = :status
+                                """, PrincipalWithSecret.class)
+                        .setParameter("id", id)
+                        .setParameter("kind", PrincipalKind.USER)
+                        .setParameter("status", PrincipalStatus.ACTIVE)
+                        .getSingleResultOrNull());
     }
 
     private Uni<Subject> findSubject(String sql, String parameter, Object value) {

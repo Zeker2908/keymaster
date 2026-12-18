@@ -8,9 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 import ru.zeker.keymaster.config.UserCreationThrottleConfig;
-import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.context.Actor;
-import ru.zeker.keymaster.domain.entity.Principal;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.exception.ErrorCode;
@@ -90,10 +88,8 @@ class PrincipalServiceCreationThrottleTest {
                 clock
         );
 
-        Role assignable = new Role();
-        assignable.setName(ASSIGNABLE_ROLE);
         when(delegations.findAssignableRolesByManagerNames(any()))
-                .thenReturn(Uni.createFrom().item(List.of(assignable)));
+                .thenReturn(Uni.createFrom().item(List.of(ASSIGNABLE_ROLE)));
 
         panache = org.mockito.Mockito.mockStatic(Panache.class);
         panache.when(() -> Panache.withSession(ArgumentMatchers.<Supplier<Uni<Object>>>any()))

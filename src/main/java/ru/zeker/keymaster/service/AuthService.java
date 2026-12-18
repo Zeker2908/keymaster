@@ -25,10 +25,10 @@ import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
 import ru.zeker.keymaster.service.throttle.LoginThrottle;
 import ru.zeker.keymaster.service.throttle.ThrottleTicket;
+import ru.zeker.keymaster.util.RetryAfter;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -65,14 +65,12 @@ public class AuthService {
             ticket = throttle.acquire(actor.clientIp(), request.login());
         } catch (TooManyRequestsException e) {
             log.debug("Login rate limit exceeded: requestId={}, retryAfter={}s",
-                    actor.requestId(), retryAfterSeconds(e));
+                    actor.requestId(), RetryAfter.seconds(e.getRetryAfter()));
             return Uni.createFrom().failure(e);
         } catch (KeyMasterException e) {
-            if (e.getCode() == ErrorCode.INVALID_CREDENTIALS) {
+            if (e.hasCode(ErrorCode.INVALID_CREDENTIALS)) {
                 metrics.failure();
             }
-            return Uni.createFrom().failure(e);
-        } catch (RuntimeException e) {
             return Uni.createFrom().failure(e);
         }
 
@@ -106,12 +104,12 @@ public class AuthService {
     }
 
     public Uni<Void> logout(String refreshToken) {
-        log.info("Logout requested");
+        log.debug("Logout requested");
         return refreshTokens.revoke(refreshToken, RevokedReason.LOGOUT, clock.instant());
     }
 
     public Uni<Void> logoutAll(String refreshToken) {
-        log.info("Logout all sessions requested");
+        log.debug("Logout all sessions requested");
         return refreshTokens.revokeAll(refreshToken, RevokedReason.LOGOUT, clock.instant());
     }
 
@@ -144,7 +142,7 @@ public class AuthService {
                             .map(refreshToken -> TokensResponse.of(
                                     accessToken.serialize(), refreshToken, tokenFactory.ttl()));
                 })
-                .invoke(() -> log.info("Login succeeded: userId={}", subject.userId()));
+                .invoke(() -> log.debug("Login succeeded: userId={}", subject.userId()));
     }
 
     private Uni<TokensResponse> issueRefreshedTokens(Rotation.Rotated rotated, Instant now) {
@@ -158,7 +156,7 @@ public class AuthService {
 
                     return issueAccessToken(subject, rotated.newToken(), now);
                 })
-                .invoke(() -> log.info("Refresh succeeded: userId={}, sessionId={}",
+                .invoke(() -> log.debug("Refresh succeeded: userId={}, sessionId={}",
                         rotated.principalId(), rotated.sessionId()));
     }
 
@@ -175,7 +173,7 @@ public class AuthService {
 
     private static boolean isInvalidCredentials(Throwable failure) {
         return failure instanceof KeyMasterException exception
-                && exception.getCode() == ErrorCode.INVALID_CREDENTIALS;
+                && exception.hasCode(ErrorCode.INVALID_CREDENTIALS);
     }
 
     private static boolean hasAcceptablePassword(char[] password) {
@@ -191,13 +189,5 @@ public class AuthService {
         } finally {
             Secrets.wipe(normalized);
         }
-    }
-
-    private static long retryAfterSeconds(TooManyRequestsException exception) {
-        Duration retryAfter = exception.getRetryAfter();
-        if (retryAfter == null || retryAfter.isZero() || retryAfter.isNegative()) {
-            return 1;
-        }
-        return Math.max(1, (retryAfter.toMillis() + 999) / 1000);
     }
 }

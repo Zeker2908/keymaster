@@ -121,7 +121,7 @@ public class SigningKeyService {
     private boolean isScheduleConflict(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof KeyMasterException exception
-                    && exception.getCode() == ErrorCode.KEY_SCHEDULE_CONFLICT) {
+                    && exception.hasCode(ErrorCode.KEY_SCHEDULE_CONFLICT)) {
                 return true;
             }
         }

@@ -30,4 +30,24 @@ public class Role extends UuidV7Entity {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    public boolean isAdmin() {
+        return ADMIN_ROLE.equals(name);
+    }
+
+    public boolean isAccount() {
+        return ACCOUNT_ROLE.equals(name);
+    }
+
+    /**
+     * Защищённая роль: её нельзя назначать API-клиентам, менять её правила
+     * и использовать в делегировании.
+     */
+    public boolean isProtected() {
+        return isProtected(name);
+    }
+
+    public static boolean isProtected(String name) {
+        return ADMIN_ROLE.equals(name) || ACCOUNT_ROLE.equals(name);
+    }
 }
