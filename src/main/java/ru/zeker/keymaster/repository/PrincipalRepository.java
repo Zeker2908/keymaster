@@ -74,17 +74,21 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
     public Uni<PrincipalWithSecret> findUserWithSecretById(UUID id) {
         return getSession()
                 .chain(session -> session.createQuery("""
-                                select p, c.secretHash
-                                from Principal p, Credential c
-                                where p.id = :id
-                                  and c.principalId = p.id
-                                  and p.kind = :kind
-                                  and p.status = :status
-                                """, PrincipalWithSecret.class)
+                            select p, c.secretHash
+                            from Principal p
+                            join Credential c on c.principalId = p.id
+                            where p.id = :id
+                              and p.kind = :kind
+                              and p.status = :status
+                            """, Object[].class)
                         .setParameter("id", id)
                         .setParameter("kind", PrincipalKind.USER)
                         .setParameter("status", PrincipalStatus.ACTIVE)
-                        .getSingleResultOrNull());
+                        .setMaxResults(1)
+                        .getSingleResultOrNull())
+                .map(row -> row == null
+                        ? null
+                        : new PrincipalWithSecret((Principal) row[0], (String) row[1]));
     }
 
     private Uni<Subject> findSubject(String sql, String parameter, Object value) {
