@@ -1,0 +1,16 @@
+package ru.zeker.keymaster.util;
+
+import java.time.Duration;
+
+public final class RetryAfter {
+
+    private RetryAfter() {
+    }
+
+    public static long seconds(Duration retryAfter) {
+        if (retryAfter == null || retryAfter.isZero() || retryAfter.isNegative()) {
+            return 1;
+        }
+        return Math.max(1, (retryAfter.toMillis() + 999) / 1000);
+    }
+}

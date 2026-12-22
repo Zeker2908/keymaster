@@ -1,0 +1,55 @@
+package ru.zeker.keymaster.domain.oauth;
+
+import ru.zeker.keymaster.domain.Consts;
+import ru.zeker.keymaster.domain.Patterns;
+import ru.zeker.keymaster.util.Secrets;
+
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.regex.Pattern;
+
+public final class ClientSecrets {
+
+    private static final int SECRET_BYTES = 32;
+    private static final Pattern SECRET_FORMAT = Pattern.compile(Patterns.REFRESH_TOKEN);
+    private static final Pattern HASH_FORMAT = Pattern.compile("^[0-9a-f]{64}$");
+
+    private ClientSecrets() {
+    }
+
+    public static String generate(SecureRandom random) {
+        byte[] raw = new byte[SECRET_BYTES];
+        random.nextBytes(raw);
+        try {
+            return Consts.BASE64_URL_ENCODER.encodeToString(raw);
+        } finally {
+            Secrets.wipe(raw);
+        }
+    }
+
+    public static String hash(String secret) {
+        if (secret == null) {
+            throw new IllegalArgumentException("Client secret must not be null");
+        }
+        return Secrets.sha256Hex(secret);
+    }
+
+    public static boolean verify(String expectedHash, String rawSecret) {
+        if (!isValidFormat(rawSecret) || !isHash(expectedHash)) {
+            return false;
+        }
+
+        byte[] actual = hash(rawSecret).getBytes(StandardCharsets.US_ASCII);
+        byte[] expected = expectedHash.getBytes(StandardCharsets.US_ASCII);
+
+        return Secrets.constantTimeEquals(actual, expected);
+    }
+
+    public static boolean isValidFormat(String secret) {
+        return secret != null && SECRET_FORMAT.matcher(secret).matches();
+    }
+
+    private static boolean isHash(String value) {
+        return value != null && HASH_FORMAT.matcher(value).matches();
+    }
+}
