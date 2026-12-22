@@ -1,0 +1,206 @@
+# Локальный стенд: postgres + keymaster (native-образ из ./Dockerfile) + gatekeeper.
+#
+#   docker compose up -d --build
+#   curl -fsS http://localhost:8080/health/ready                 # gatekeeper (вход)
+#   curl -fsS http://localhost:8082/api/keymaster/q/health/ready # keymaster напрямую (отладка)
+#   http://localhost:3000  — Grafana: логи Loki + метрики Prometheus
+#   http://localhost:9090  — Prometheus
+#
+# Скопируйте .env.example в .env и заполните секреты: .env в .gitignore
+# и читается docker compose автоматически. Без обязательных секретов
+# в .env или окружении стенд не запустится.
+
+name: keymaster
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-keymaster}
+      POSTGRES_USER: ${DB_USER:-keymaster}
+      POSTGRES_PASSWORD: ${DB_PASS:?DB_PASS is required in .env}
+    # В postgres:18+ PGDATA лежит в /var/lib/postgresql/<major>/docker,
+    # поэтому том монтируется в /var/lib/postgresql, а не в /var/lib/postgresql/data.
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      # Только localhost: снаружи база не нужна.
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  keymaster:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${DB_NAME:-keymaster}
+      DB_USER: ${DB_USER:-keymaster}
+      DB_PASS: ${DB_PASS:?DB_PASS is required in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-keymaster}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-gatekeeper}
+      # 32 байта в base64. Сгенерировать: openssl rand -base64 32
+      KEYMASTER_MASTER_KEY: ${KEYMASTER_MASTER_KEY:?KEYMASTER_MASTER_KEY is required in .env}
+      # Bootstrap-админ для стенда; сменить/отключить после первого старта.
+      # Пароль должен проходить политику: >= 15 символов, буква, цифра, спецсимвол.
+      BOOTSTRAP_ADMIN_ENABLED: ${BOOTSTRAP_ADMIN_ENABLED:-true}
+      BOOTSTRAP_ADMIN_LOGIN: ${BOOTSTRAP_ADMIN_LOGIN:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?BOOTSTRAP_ADMIN_PASSWORD is required in .env}
+      BOOTSTRAP_SIGNING_KEY_ENABLED: ${BOOTSTRAP_SIGNING_KEY_ENABLED:-true}
+      BOOTSTRAP_SIGNING_KEY_ALGORITHM: ${BOOTSTRAP_SIGNING_KEY_ALGORITHM:-PS256}
+      # Список разрешённых алгоритмов должен совпадать с JWT_ALGORITHMS гейтвея.
+      SIGNING_ALGORITHM: ${SIGNING_ALGORITHM:-PS256}
+      SIGNING_ALLOWED_ALGORITHMS: ${SIGNING_ALLOWED_ALGORITHMS:-PS256}
+      # Swagger UI: http://localhost:8082/api/keymaster/q/swagger-ui
+      KEYMASTER_OPENAPI_ENABLED: ${KEYMASTER_OPENAPI_ENABLED:-true}
+    ports:
+      # Прямой доступ к keymaster только для отладки: снаружи сервис
+      # должен быть доступен лишь через gatekeeper (ADR-001).
+      - "127.0.0.1:8082:8080"
+    healthcheck:
+      # В quarkus-micro-image нет curl/wget, но есть bash и /dev/tcp —
+      # проверяем readiness напрямую через HTTP.
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /api/keymaster/q/health/ready HTTP/1.0\r\n\r\n' >&3 &&
+          read -r status <&3 &&
+          [[ "$$status" == *" 200 "* ]]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  gatekeeper:
+    image: zeker2908/gatekeeper:latest
+    depends_on:
+      keymaster:
+        condition: service_healthy
+    environment:
+      BIND_ADDR: 0.0.0.0:8080
+      # Целевой сервис: путь запроса пробрасывается как есть (/api/keymaster/...).
+      UPSTREAM_URL: http://keymaster:8080
+      UPSTREAM_SERVICE_NAME: keymaster
+      RULES_URL: http://keymaster:8080/api/keymaster/v1/rules
+      JWKS_URL: http://keymaster:8080/api/keymaster/v1/jwks
+      # iss/aud должны совпадать с токенами keymaster.
+      JWT_ISSUER: ${JWT_ISSUER:-keymaster}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-gatekeeper}
+      # Должно совпадать с алгоритмом ключей keymaster
+      # (BOOTSTRAP_SIGNING_KEY_ALGORITHM выше).
+      JWT_ALGORITHMS: ${JWT_ALGORITHMS:-PS256}
+      RULES_REFRESH_SECS: ${RULES_REFRESH_SECS:-15}
+      JWKS_REFRESH_SECS: ${JWKS_REFRESH_SECS:-60}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      # Единая точка входа стенда.
+      - "8080:8080"
+    healthcheck:
+      # У distroless-образа нет shell, но бинарь умеет самопроверку.
+      test: ["CMD", "/usr/local/bin/gatekeeper", "healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Наблюдаемость: Grafana (UI) + Prometheus (метрики) + Loki/Alloy (логи).
+  #   Grafana:    http://localhost:3000  (логин/пароль из GRAFANA_USER/GRAFANA_PASSWORD)
+  #   Prometheus: http://localhost:9090
+  # Метрики keymaster: /api/keymaster/q/metrics, логи — stdout контейнеров.
+  # ---------------------------------------------------------------------------
+
+  loki:
+    image: grafana/loki:3.6.4
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.10.2
+    # Нужен доступ к docker.sock, поэтому root (только для локального стенда).
+    user: "0:0"
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - keymaster
+    restart: unless-stopped
+
+  cadvisor:
+    # Метрики контейнеров (CPU/память/сеть) для дашборда.
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?GRAFANA_PASSWORD is required in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - loki
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  loki-data:
+  prometheus-data:
+  grafana-data:
+  alloy-data:
