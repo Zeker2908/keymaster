@@ -37,13 +37,14 @@
 
 Последовательный проход (1 VU, 1 итерация, ~180 запросов и ~500 проверок) по всем
 эндпоинтам API из README/OpenAPI. Пользовательский трафик идёт через gateway,
-служебные вызовы (`/q/health/*`, `/q/metrics`, `/v1/rules`, `/v1/jwks`) — напрямую
-в keymaster по `KEYMASTER_URL`.
+служебные вызовы (`/v1/rules`, `/v1/jwks`) — напрямую в keymaster по `KEYMASTER_URL`,
+health и метрики — на management-интерфейсе keymaster по `KEYMASTER_MANAGEMENT_URL`
+(порт `9000`).
 
 Что проверяет:
 
-- здоровье gateway (`/health/live|ready`), keymaster (`/q/health/live|ready|started`),
-  `/q/metrics`; `/v1/rules` (`ETag`, `If-None-Match` → 304, `Cache-Control`, `X-Rules-Version`)
+- здоровье gateway (`/health/live|ready`), keymaster (`/health/live|ready|started`),
+  `/metrics`; `/v1/rules` (`ETag`, `If-None-Match` → 304, `Cache-Control`, `X-Rules-Version`)
   и `/v1/jwks` (только публичные поля, `Cache-Control: no-store`);
 - единый конверт ошибок `ErrorResponse`, эхо `X-Request-Id`, JWT access-токен
   (`sub`, `roles`, `iss`, `aud`, `exp`, `kid`) и формат refresh-токена;
@@ -161,11 +162,12 @@ docker run --rm --network host -v "$PWD/loadtest/k6:/scripts:ro" \
   grafana/k6:1.8.3 run /scripts/session.js
 ```
 
-Полный тест без compose (keymaster должен быть доступен и напрямую на 8082):
+Полный тест без compose (keymaster доступен напрямую на 8082, management-интерфейс — на 9000):
 
 ```bash
 docker run --rm --network host -v "$PWD/loadtest/k6:/scripts:ro" \
   -e BASE_URL=http://localhost:8080 -e KEYMASTER_URL=http://localhost:8082 \
+  -e KEYMASTER_MANAGEMENT_URL=http://localhost:9000 \
   -e ADMIN_PASSWORD='<пароль bootstrap-админа>' \
   -e SIGNING_ALLOWED_ALGORITHMS=PS256 \
   grafana/k6:1.8.3 run /scripts/full.js
@@ -186,7 +188,8 @@ docker run --rm --network host -v "$PWD/loadtest/k6:/scripts:ro" \
 | Переменная | По умолчанию | Смысл |
 |---|---|---|
 | `BASE_URL` | `http://localhost:8080` | вход через gateway (в compose — `http://gatekeeper:8080`) |
-| `KEYMASTER_URL` | `http://localhost:8082` | прямой keymaster для `/q/health/*`, `/q/metrics`, `/v1/rules`, `/v1/jwks` (в compose — `http://keymaster:8080`) |
+| `KEYMASTER_URL` | `http://localhost:8082` | прямой keymaster для `/v1/rules`, `/v1/jwks` (в compose — `http://keymaster:8080`) |
+| `KEYMASTER_MANAGEMENT_URL` | `http://localhost:9000` | management-интерфейс keymaster для `/health/*`, `/metrics` (в compose — `http://keymaster:9000`) |
 | `ADMIN_LOGIN` / `ADMIN_PASSWORD` | `admin` / — (обязательна) | бутстрап-админ; в compose берётся из `BOOTSTRAP_ADMIN_PASSWORD` в `.env`, при запуске k6 без compose передайте `-e ADMIN_PASSWORD=...` |
 | `SIGNING_ALLOWED_ALGORITHMS` | `""` (в compose — `PS256`) | разрешённые алгоритмы signing-ключа через запятую; если задано, `full.js` проверяет 400 `KEY_ALGORITHM_NOT_ALLOWED` для другого алгоритма |
 | `REFRESH_TOKEN_COOKIE_NAME` | `__Secure-refresh_token` | имя refresh-cookie для web-flow в `full.js` |
@@ -317,6 +320,6 @@ SQL
   активного ключа на стенде (проверяется интеграционными тестами);
 - срабатывание `429` под штатными лимитами — отдельный негативный профиль; `full.js`,
   `session.js` и `lifecycle.js` рассчитаны на override из `docker-compose.loadtest.yml`;
-- OpenAPI/Swagger (`/q/openapi`, `/q/swagger-ui`) и детальный состав метрик `/q/metrics`
-  (в `full.js` проверяется только наличие метрики логина);
+- OpenAPI/Swagger (`/openapi`, `/swagger-ui` на management-порту `9000`) и детальный
+  состав метрик `/metrics` (в `full.js` проверяется только наличие метрики логина);
 - удаление пользователей/ролей/клиентов — таких эндпоинтов в API нет.

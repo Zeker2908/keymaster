@@ -16,7 +16,8 @@
 //
 // Переменные:
 //   BASE_URL              — gateway (по умолчанию http://localhost:8080)
-//   KEYMASTER_URL         — прямой keymaster для /rules, /jwks и health (http://localhost:8082)
+//   KEYMASTER_URL         — прямой keymaster для /rules и /jwks (http://localhost:8082)
+//   KEYMASTER_MANAGEMENT_URL — management-интерфейс keymaster для health и /metrics (http://localhost:9000)
 //   ADMIN_LOGIN/PASSWORD  — бутстрап-админ (ADMIN_PASSWORD обязателен)
 //   SIGNING_ALLOWED_ALGORITHMS — разрешённые алгоритмы ключей через запятую (для негативной проверки)
 import http from 'k6/http';
@@ -28,6 +29,7 @@ const trimSlash = (url) => url.replace(/\/+$/, '');
 const env = {
   baseUrl: trimSlash(__ENV.BASE_URL || 'http://localhost:8080'),
   keymasterUrl: trimSlash(__ENV.KEYMASTER_URL || 'http://localhost:8082'),
+  keymasterManagementUrl: trimSlash(__ENV.KEYMASTER_MANAGEMENT_URL || 'http://localhost:9000'),
   adminLogin: __ENV.ADMIN_LOGIN || 'admin',
   adminPassword: __ENV.ADMIN_PASSWORD || '',
   cookieName: __ENV.REFRESH_TOKEN_COOKIE_NAME || '__Secure-refresh_token',
@@ -37,6 +39,7 @@ const env = {
 // Через gateway путь keymaster имеет префикс /api/keymaster.
 const BASE = `${env.baseUrl}/api/keymaster`;
 const KM = `${env.keymasterUrl}/api/keymaster`;
+const MGMT = env.keymasterManagementUrl;
 
 function generatedPassword() {
   return ['K6', randomId(20), 'Aa1'].join('-');
@@ -363,14 +366,14 @@ export default function () {
   call('gw_health_live', 'GET', `${env.baseUrl}/health/live`, { expect: 200 });
   call('gw_health_ready', 'GET', `${env.baseUrl}/health/ready`, { expect: 200 });
 
-  const kmLive = call('km_health_live', 'GET', `${KM}/q/health/live`, { expect: 200 });
-  const kmReady = call('km_health_ready', 'GET', `${KM}/q/health/ready`, { expect: 200 });
-  const kmStarted = call('km_health_started', 'GET', `${KM}/q/health/started`, { expect: 200 });
+  const kmLive = call('km_health_live', 'GET', `${MGMT}/health/live`, { expect: 200 });
+  const kmReady = call('km_health_ready', 'GET', `${MGMT}/health/ready`, { expect: 200 });
+  const kmStarted = call('km_health_started', 'GET', `${MGMT}/health/started`, { expect: 200 });
   check(kmLive, { 'km_health_live: UP': () => (bodyJson(kmLive) || {}).status === 'UP' });
   check(kmReady, { 'km_health_ready: UP': () => (bodyJson(kmReady) || {}).status === 'UP' });
   check(kmStarted, { 'km_health_started: UP': () => (bodyJson(kmStarted) || {}).status === 'UP' });
 
-  const metricsRes = call('metrics', 'GET', `${KM}/q/metrics`, { expect: 200 });
+  const metricsRes = call('metrics', 'GET', `${MGMT}/metrics`, { expect: 200 });
   check(metricsRes, {
     'metrics: Prometheus-формат': () => typeof metricsRes.body === 'string'
       && metricsRes.body.includes('# TYPE jvm_threads_live_threads'),
@@ -430,7 +433,7 @@ export default function () {
   const adminClaims = decodeJwt(adminToken);
   const adminId = adminClaims ? adminClaims.claims.sub : newUuid();
 
-  const metricsAfterLoginRes = call('metrics_after_login', 'GET', `${KM}/q/metrics`, { expect: 200 });
+  const metricsAfterLoginRes = call('metrics_after_login', 'GET', `${MGMT}/metrics`, { expect: 200 });
   check(metricsAfterLoginRes, {
     'metrics_after_login: счётчик успешных логинов': () => typeof metricsAfterLoginRes.body === 'string'
       && /keymaster_auth_login_total\{[^}]*result="success"[^}]*\}\s+[1-9]/.test(metricsAfterLoginRes.body),

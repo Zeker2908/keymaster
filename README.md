@@ -97,7 +97,7 @@ flowchart TD
 | БД | PostgreSQL, схема `keymaster`, миграции Flyway через отдельный JDBC-пул (`max-size=2`) |
 | Хэширование паролей | Argon2id (`argon2-jvm`) на ограниченном worker-пуле |
 | Подпись токенов | RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 |
-| Наблюдаемость | Micrometer → Prometheus, SmallRye Health, OpenAPI/Swagger UI, Grafana/Loki/Alloy |
+| Наблюдаемость | Micrometer → Prometheus (management-порт `9000`), SmallRye Health, OpenAPI/Swagger UI, Grafana/Loki/Alloy |
 | Тесты | JUnit 5, Mockito, `@QuarkusTest`, Dev Services (PostgreSQL), REST Assured, k6 |
 
 ## Быстрый старт
@@ -123,8 +123,8 @@ docker compose up -d --build
 Проверка готовности:
 
 ```bash
-curl -fsS http://localhost:8080/health/ready                  # gatekeeper (точка входа)
-curl -fsS http://localhost:8082/api/keymaster/q/health/ready  # keymaster напрямую
+curl -fsS http://localhost:8080/health/ready       # gatekeeper (точка входа)
+curl -fsS http://localhost:9000/health/ready       # keymaster: management-интерфейс
 ```
 
 После первого запуска доступны:
@@ -133,8 +133,10 @@ curl -fsS http://localhost:8082/api/keymaster/q/health/ready  # keymaster нап
 |---|---|---|
 | `gatekeeper` | http://localhost:8080 | единая точка входа стенда; sidecar для сервиса `keymaster` |
 | `keymaster` (напрямую) | http://localhost:8082/api/keymaster | только loopback, для отладки |
-| Swagger UI | http://localhost:8082/api/keymaster/q/swagger-ui | включается `KEYMASTER_OPENAPI_ENABLED=true` (в compose включён) |
-| OpenAPI JSON | http://localhost:8082/api/keymaster/q/openapi?format=json | спецификация API |
+| `keymaster` management | http://localhost:9000 | только loopback: health, метрики, Swagger UI и OpenAPI (без префикса `/api/keymaster`) |
+| Swagger UI | http://localhost:9000/swagger-ui | включается `KEYMASTER_SWAGGER_UI_ENABLED=true` (в compose включён) |
+| OpenAPI JSON | http://localhost:9000/openapi?format=json | включается `KEYMASTER_OPENAPI_ENABLED=true` (в compose включён) |
+| Метрики Prometheus | http://localhost:9000/metrics | management-интерфейс, только loopback |
 | Grafana | http://localhost:3000 | `${GRAFANA_USER:-admin}` / `${GRAFANA_PASSWORD}` из `.env` |
 | Prometheus | http://localhost:9090 | метрики контейнеров и приложения |
 | PostgreSQL | `localhost:5432` | `${DB_NAME:-keymaster}` / `${DB_USER:-keymaster}` / `DB_PASS` из `.env` |
@@ -189,7 +191,7 @@ java -jar target/quarkus-app/quarkus-run.jar
 [`Dockerfile`](Dockerfile) собирает **native image** в два этапа:
 
 1. `quay.io/quarkus/ubi-quarkus-mandrel-builder-image:jdk-25` — сборка native-бинарника (`./mvnw package -Pnative`, тесты пропускаются).
-2. `quay.io/quarkus/quarkus-micro-image:2.0` — минимальный runtime-образ с бинарником `/work/application`, порт `8080`.
+2. `quay.io/quarkus/quarkus-micro-image:2.0` — минимальный runtime-образ с бинарником `/work/application`; приложение слушает порт `8080`, management-интерфейс — `9000`.
 
 ```bash
 docker build -t keymaster:local .
@@ -224,7 +226,7 @@ docker pull zeker2908/keymaster:latest
 | Сервис | Образ | Порты | Назначение |
 |---|---|---|---|
 | `postgres` | `postgres:19-alpine` | `5432` | БД `keymaster`, том `pgdata` |
-| `keymaster` | `zeker2908/keymaster:latest` (или сборка из `Dockerfile`) | `127.0.0.1:8082` | приложение |
+| `keymaster` | `zeker2908/keymaster:latest` (или сборка из `Dockerfile`) | `127.0.0.1:8082`, `127.0.0.1:9000` | приложение (`8082`); management-интерфейс — health, метрики, OpenAPI/Swagger (`9000`) |
 | `gatekeeper` | `zeker2908/gatekeeper:latest` | `8080` | sidecar-прокси стенда: проверяет JWT и RBAC для `UPSTREAM_SERVICE_NAME=keymaster` |
 | `loki` | `grafana/loki:3.6.4` | внутренний | хранилище логов |
 | `alloy` | `grafana/alloy:v1.10.2` | внутренний | сбор логов контейнеров (читает `docker.sock`; только для стенда) |
@@ -232,7 +234,7 @@ docker pull zeker2908/keymaster:latest
 | `cadvisor` | `gcr.io/cadvisor/cadvisor:v0.55.1` | внутренний | метрики контейнеров для дашборда |
 | `grafana` | `grafana/grafana:12.3.0` | `127.0.0.1:3000` | дашборды «Keymaster — стенд» и логи |
 
-Сервисы используют общую сеть проекта; порты приложения и Grafana/Prometheus опубликованы только на loopback. Данные хранятся в томах `pgdata`, `loki-data`, `prometheus-data`, `grafana-data`, `alloy-data`. Полный список сервисов и переменных окружения — в [`docker-compose.yml`](docker-compose.yml).
+Сервисы используют общую сеть проекта; порты приложения, management-интерфейса и Grafana/Prometheus опубликованы только на loopback. Данные хранятся в томах `pgdata`, `loki-data`, `prometheus-data`, `grafana-data`, `alloy-data`. Полный список сервисов и переменных окружения — в [`docker-compose.yml`](docker-compose.yml).
 
 ### Связка с gatekeeper
 
@@ -252,10 +254,12 @@ docker pull zeker2908/keymaster:latest
 
 ## API
 
-Базовый путь: **`/api/keymaster`**. Через стенд запросы идут на `http://localhost:8080/api/keymaster/...` (через `gatekeeper`), напрямую — на `http://localhost:8082/api/keymaster/...`. Служебные эндпоинты `/v1/jwks` и `/v1/rules` sidecar'ы вызывают напрямую по `JWKS_URL` и `RULES_URL`; для `/v1/rules` обязателен `?service=<UPSTREAM_SERVICE_NAME>`. Несмотря на отсутствие аутентификации и наличие этих методов в публичных правилах, доступ к ним снаружи должен быть закрыт ингрессом — они предназначены только для sidecar'ов `gatekeeper` внутри контура кластера.
+Базовый путь приложения: **`/api/keymaster`**. Через стенд запросы идут на `http://localhost:8080/api/keymaster/...` (через `gatekeeper`), напрямую — на `http://localhost:8082/api/keymaster/...`. Служебные эндпоинты `/v1/jwks` и `/v1/rules` sidecar'ы вызывают напрямую по `JWKS_URL` и `RULES_URL`; для `/v1/rules` обязателен `?service=<UPSTREAM_SERVICE_NAME>`. Несмотря на отсутствие аутентификации и наличие этих методов в публичных правилах, доступ к ним снаружи должен быть закрыт ингрессом — они предназначены только для sidecar'ов `gatekeeper` внутри контура кластера.
 
-- **Swagger UI:** `http://localhost:8082/api/keymaster/q/swagger-ui` (при `KEYMASTER_OPENAPI_ENABLED=true`).
-- **OpenAPI JSON:** `http://localhost:8082/api/keymaster/q/openapi?format=json`.
+Служебные эндпоинты Quarkus (`/health/*`, `/metrics`, `/openapi`, `/swagger-ui`) вынесены на management-интерфейс — отдельный HTTP-сервер на порту `9000` (`http://localhost:9000` в стенде). `quarkus.management.root-path=/`, поэтому они доступны от корня management-сервера: без префикса `/q` и без `/api/keymaster`. Через `gatekeeper` они не маршрутизируются.
+
+- **Swagger UI:** `http://localhost:9000/swagger-ui` (при `KEYMASTER_SWAGGER_UI_ENABLED=true`).
+- **OpenAPI JSON:** `http://localhost:9000/openapi?format=json` (при `KEYMASTER_OPENAPI_ENABLED=true`; можно включить без Swagger UI).
 - **Postman:** [`postman/keymaster.postman_collection.json`](postman/keymaster.postman_collection.json) — готовая коллекция для стенда за `gatekeeper`.
 
 ### Аутентификация
@@ -343,7 +347,8 @@ docker pull zeker2908/keymaster:latest
 | `JWT_ISSUER` | — (`%prod`) | Значение `iss` в access-токенах |
 | `JWT_AUDIENCE` | — (`%prod`) | Значение `aud`; должно совпадать с конфигом гейтвея |
 | `KEYMASTER_MASTER_KEY` | — (`%prod`) | Мастер-ключ AES-256-GCM для приватных ключей: 32 байта в base64 |
-| `KEYMASTER_OPENAPI_ENABLED` | `false` | Включает `/q/openapi` и `/q/swagger-ui` |
+| `KEYMASTER_OPENAPI_ENABLED` | `false` | Включает `/openapi` на management-порту `9000` |
+| `KEYMASTER_SWAGGER_UI_ENABLED` | `false` | Включает `/swagger-ui` на management-порту `9000` независимо от OpenAPI |
 | `KEYMASTER_LOG_LEVEL` | `INFO` | Уровень логирования в prod |
 | `BOOTSTRAP_ADMIN_ENABLED` | `false` | Создать первого админа при старте, если нет ни одного активного |
 | `BOOTSTRAP_ADMIN_LOGIN`, `BOOTSTRAP_ADMIN_PASSWORD` | — | Логин и пароль bootstrap-админа (только для стенда) |
@@ -435,7 +440,7 @@ bash mvnw package -Pnative -DskipTests
 - Интеграционные тесты работают с настоящей БД и реальными HTTP-эндпоинтами; тесты создают уникальные логины и роли и убирают за собой созданные сущности.
 - `audit_log` — append-only (триггеры запрещают `UPDATE`/`DELETE`/`TRUNCATE`), поэтому тесты ищут записи аудита по `target_id` и не пытаются очистить журнал.
 - Часть тестов временно меняет глобальное состояние (например, набор администраторов), поэтому рассчитаны на последовательный запуск (surefire по умолчанию последовательный).
-- Для `@QuarkusTest` включены OpenAPI/Swagger (`%test.keymaster.openapi.enabled=true`), все 9 алгоритмов подписи и отключён фоновый планировщик ротации; тесты планировщика включают его отдельными профилями.
+- Для `@QuarkusTest` включены OpenAPI и Swagger UI (`%test.keymaster.openapi.enabled=true`, `%test.keymaster.swagger-ui.enabled=true`), все 9 алгоритмов подписи и отключён фоновый планировщик ротации; тесты планировщика включают его отдельными профилями.
 - `RealGatewayRotationE2ETest` требует Docker и локального образа/доступа к `zeker2908/gatekeeper:latest`; без них тест пропускается, а не падает.
 
 ### Нагрузочные тесты (k6)
@@ -472,17 +477,19 @@ docker compose up -d keymaster
 
 ### Health checks
 
+Эндпоинты доступны на management-интерфейсе `http://keymaster:9000` (в стенде с хоста — `http://localhost:9000`):
+
 | Путь | Назначение |
 |---|---|
-| `GET /api/keymaster/q/health/live` | Liveness |
-| `GET /api/keymaster/q/health/ready` | Readiness (включая БД) |
-| `GET /api/keymaster/q/health/started` | Startup |
+| `GET /health/live` | Liveness |
+| `GET /health/ready` | Readiness (включая БД) |
+| `GET /health/started` | Startup |
 
-В `docker-compose.yml` healthcheck `keymaster` проверяет `/api/keymaster/q/health/ready` без `curl`/`wget` — через `/dev/tcp` в `bash` (в `quarkus-micro-image` есть bash).
+В `docker-compose.yml` healthcheck `keymaster` проверяет `/health/ready` на `127.0.0.1:9000` без `curl`/`wget` — через `/dev/tcp` в `bash` (в `quarkus-micro-image` есть bash).
 
 ### Метрики Prometheus
 
-Эндпоинт: `GET /api/keymaster/q/metrics` (Prometheus в стенде скрейпит `keymaster:8080`).
+Эндпоинт: `GET /metrics` на management-порту `9000` (`http://keymaster:9000/metrics`). Prometheus в стенде скрейпит `keymaster:9000/metrics` (см. [`monitoring/prometheus/prometheus.yml`](monitoring/prometheus/prometheus.yml)); через `gatekeeper` метрики не проксируются.
 
 - `keymaster_auth_login_total{result="success|failure"}` — исходы логина; `429` и инфраструктурные `503/5xx` в счётчик не попадают.
 - `keymaster_signing_key_age_seconds` — возраст активного signing-ключа.

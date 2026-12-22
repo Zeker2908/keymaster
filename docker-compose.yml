@@ -1,8 +1,8 @@
 # Локальный стенд: postgres + keymaster (native-образ из ./Dockerfile) + gatekeeper.
 #
 #   docker compose up -d --build
-#   curl -fsS http://localhost:8080/health/ready                 # gatekeeper (вход)
-#   curl -fsS http://localhost:8082/api/keymaster/q/health/ready # keymaster напрямую (отладка)
+#   curl -fsS http://localhost:8080/health/ready       # gatekeeper (вход)
+#   curl -fsS http://localhost:9000/health/ready       # keymaster management (отладка)
 #   http://localhost:3000  — Grafana: логи Loki + метрики Prometheus
 #   http://localhost:9090  — Prometheus
 #
@@ -60,12 +60,16 @@ services:
       # Список разрешённых алгоритмов должен совпадать с JWT_ALGORITHMS гейтвея.
       SIGNING_ALGORITHM: ${SIGNING_ALGORITHM:-PS256}
       SIGNING_ALLOWED_ALGORITHMS: ${SIGNING_ALLOWED_ALGORITHMS:-PS256}
-      # Swagger UI: http://localhost:8082/api/keymaster/q/swagger-ui
+      # OpenAPI и Swagger UI на management-порту 9000:
+      # http://localhost:9000/openapi и http://localhost:9000/swagger-ui
       KEYMASTER_OPENAPI_ENABLED: ${KEYMASTER_OPENAPI_ENABLED:-true}
+      KEYMASTER_SWAGGER_UI_ENABLED: ${KEYMASTER_SWAGGER_UI_ENABLED:-true}
     ports:
       # Прямой доступ к keymaster только для отладки: снаружи сервис
       # должен быть доступен лишь через gatekeeper (ADR-001).
       - "127.0.0.1:8082:8080"
+      # Management-интерфейс: health, метрики, OpenAPI/Swagger UI.
+      - "127.0.0.1:9000:9000"
     healthcheck:
       # В quarkus-micro-image нет curl/wget, но есть bash и /dev/tcp —
       # проверяем readiness напрямую через HTTP.
@@ -74,9 +78,9 @@ services:
         - bash
         - -c
         - |
-          exec 3<>/dev/tcp/127.0.0.1/8080 &&
-          printf 'GET /api/keymaster/q/health/ready HTTP/1.0\r\n\r\n' >&3 &&
-          read -r status <&3 &&
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r -t 2 status <&3 &&
           [[ "$$status" == *" 200 "* ]]
       interval: 10s
       timeout: 3s
@@ -122,7 +126,8 @@ services:
   # Наблюдаемость: Grafana (UI) + Prometheus (метрики) + Loki/Alloy (логи).
   #   Grafana:    http://localhost:3000  (логин/пароль из GRAFANA_USER/GRAFANA_PASSWORD)
   #   Prometheus: http://localhost:9090
-  # Метрики keymaster: /api/keymaster/q/metrics, логи — stdout контейнеров.
+  # Метрики keymaster: http://keymaster:9000/metrics (management-интерфейс),
+  # логи — stdout контейнеров.
   # ---------------------------------------------------------------------------
 
   loki:
