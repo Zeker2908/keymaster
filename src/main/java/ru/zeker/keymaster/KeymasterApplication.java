@@ -21,21 +21,11 @@ import org.eclipse.microprofile.openapi.annotations.security.SecuritySchemes;
                         """
         )
 )
-@SecuritySchemes({
-        @SecurityScheme(
-                securitySchemeName = "X-User-Id",
-                type = SecuritySchemeType.APIKEY,
-                in = SecuritySchemeIn.HEADER,
-                apiKeyName = "X-User-Id",
-                description = "UUID пользователя, который проставляет гейтвей"
-        ),
-        @SecurityScheme(
-                securitySchemeName = "X-User-Roles",
-                type = SecuritySchemeType.APIKEY,
-                in = SecuritySchemeIn.HEADER,
-                apiKeyName = "X-User-Roles",
-                description = "Роли пользователя через запятую, которые проставляет гейтвей"
-        )
-})
+@SecurityScheme(
+        securitySchemeName = "bearer",
+        type = SecuritySchemeType.HTTP,
+        scheme = "bearer",
+        bearerFormat = "JWT"
+)
 public class KeymasterApplication extends Application {
 }

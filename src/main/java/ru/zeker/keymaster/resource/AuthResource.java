@@ -289,8 +289,7 @@ public class AuthResource {
                     + "Требует заголовки гейтвея и роль account."
     )
     @SecurityRequirementsSet({
-            @SecurityRequirement(name = "X-User-Id"),
-            @SecurityRequirement(name = "X-User-Roles")
+            @SecurityRequirement(name = "bearer")
     })
     @APIResponse(responseCode = "204", description = "Пароль изменён, сессии отозваны")
     @APIResponse(

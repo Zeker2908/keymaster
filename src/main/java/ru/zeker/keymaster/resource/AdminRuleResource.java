@@ -42,8 +42,7 @@ import java.util.UUID;
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Admin rules", description = "Управление RBAC-правилами ролей и публичными правилами")
 @SecurityRequirementsSet({
-        @SecurityRequirement(name = "X-User-Id"),
-        @SecurityRequirement(name = "X-User-Roles")
+        @SecurityRequirement(name = "bearer")
 })
 @APIResponse(
         responseCode = "401",

@@ -35,8 +35,7 @@ import java.util.List;
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Admin delegations", description = "Управление делегациями ролей")
 @SecurityRequirementsSet({
-        @SecurityRequirement(name = "X-User-Id"),
-        @SecurityRequirement(name = "X-User-Roles")
+        @SecurityRequirement(name = "bearer")
 })
 @APIResponse(
         responseCode = "401",

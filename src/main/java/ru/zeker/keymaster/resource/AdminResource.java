@@ -55,8 +55,7 @@ import java.util.UUID;
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Admin", description = "Административное управление пользователями, API-клиентами и ролями")
 @SecurityRequirementsSet({
-        @SecurityRequirement(name = "X-User-Id"),
-        @SecurityRequirement(name = "X-User-Roles")
+        @SecurityRequirement(name = "bearer")
 })
 @APIResponse(
         responseCode = "401",

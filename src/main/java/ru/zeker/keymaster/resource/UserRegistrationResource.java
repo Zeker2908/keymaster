@@ -32,8 +32,7 @@ import ru.zeker.keymaster.service.PrincipalService;
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "User registration", description = "Регистрация пользователей")
 @SecurityRequirementsSet({
-        @SecurityRequirement(name = "X-User-Id"),
-        @SecurityRequirement(name = "X-User-Roles")
+        @SecurityRequirement(name = "bearer")
 })
 @APIResponse(
         responseCode = "401",

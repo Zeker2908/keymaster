@@ -18,7 +18,7 @@ class OpenApiTest {
                 .body("openapi", notNullValue())
                 .body("info.title", equalTo("Keymaster API"))
                 .body("paths.'/api/keymaster/v1/auth/web/login'", notNullValue())
-                .body("components.securitySchemes.'X-User-Id'.name", equalTo("X-User-Id"));
+                .body("components.securitySchemes.bearer.scheme", equalTo("bearer"));
     }
 
     @Test

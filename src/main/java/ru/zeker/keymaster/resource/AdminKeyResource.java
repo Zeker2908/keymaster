@@ -38,8 +38,7 @@ import java.util.List;
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Admin keys", description = "Управление signing-ключами и ротацией")
 @SecurityRequirementsSet({
-        @SecurityRequirement(name = "X-User-Id"),
-        @SecurityRequirement(name = "X-User-Roles")
+        @SecurityRequirement(name = "bearer")
 })
 @APIResponse(
         responseCode = "401",
