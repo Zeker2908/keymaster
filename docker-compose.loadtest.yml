@@ -43,8 +43,10 @@ services:
         condition: service_healthy
     environment:
       BASE_URL: http://gatekeeper:8080
-      # Служебные эндпоинты keymaster (/v1/rules, /v1/jwks, health) — напрямую.
+      # Служебные эндпоинты keymaster (/v1/rules, /v1/jwks) — напрямую.
       KEYMASTER_URL: http://keymaster:8080
+      # Health и метрики — на management-интерфейсе keymaster.
+      KEYMASTER_MANAGEMENT_URL: http://keymaster:9000
       # Для негативной проверки неподдерживаемого алгоритма signing-ключа.
       SIGNING_ALLOWED_ALGORITHMS: ${SIGNING_ALLOWED_ALGORITHMS:-PS256}
       ADMIN_LOGIN: ${BOOTSTRAP_ADMIN_LOGIN:-admin}

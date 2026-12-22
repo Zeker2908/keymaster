@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "fbf80c91-d382-451b-b0ea-3ffa412460ec",
     "name": "Keymaster API",
-    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются, получают токен по client credentials и ротируются в папке «08 · Admin: API-клиенты».\n6. Делегации ролей (какие роли регистратор вправе назначать при создании пользователя) настраиваются в папке «09 · Admin: делегации ролей».\n7. Signing-ключи, планирование преемника и отзыв/ротация находятся в папке «10 · Admin: signing-ключи и ротация».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06 → 07; папки 08, 09 и 10 запускаются по необходимости. Папка 07 разлогинивает и меняет пароль — запускайте её осознанно.",
+    "description": "Коллекция для стенда keymaster за gatekeeper.\n\n1. Импортируйте коллекцию (Import → File).\n2. Проверьте переменные коллекции: baseUrl (gateway, по умолчанию http://localhost:8080), keymasterUrl (прямой keymaster, http://localhost:8082), managementUrl (management-интерфейс keymaster, http://localhost:9000), login/password бутстрап-админа.\n3. Выполните «01 · Auth → Login (admin)»: тест-скрипт положит токены в {{accessToken}}/{{refreshToken}}, а sub и roles из JWT — в {{userId}}/{{userRoles}}.\n4. Дальше защищённые запросы используют Bearer {{accessToken}} (auth на уровне коллекции), руками ничего вставлять не нужно.\n5. API-клиенты создаются, получают токен по client credentials и ротируются в папке «08 · Admin: API-клиенты».\n6. Делегации ролей (какие роли регистратор вправе назначать при создании пользователя) настраиваются в папке «09 · Admin: делегации ролей».\n7. Signing-ключи, планирование преемника и отзыв/ротация находятся в папке «10 · Admin: signing-ключи и ротация».\n\nПорядок при Run Collection: 01 → 02 → 03 → 04 → 05 → 06 → 07; папки 08, 09 и 10 запускаются по необходимости. Папка 07 разлогинивает и меняет пароль — запускайте её осознанно.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -761,7 +761,7 @@
     },
     {
       "name": "05 · Keymaster напрямую (отладка)",
-      "description": "Запросы идут в keymaster по {{keymasterUrl}} (localhost:8082), минуя gateway. Нужны для health/диагностики.\n\nАдминские вызовы напрямую требуют заголовки гейтвея: x-user-id: {{userId}} и x-user-roles: {{userRoles}}.",
+      "description": "Запросы идут в keymaster по {{keymasterUrl}} (localhost:8082), минуя gateway. Health, OpenAPI и Swagger UI доступны на management-интерфейсе {{managementUrl}} (localhost:9000).\n\nАдминские вызовы напрямую требуют заголовки гейтвея: x-user-id: {{userId}} и x-user-roles: {{userRoles}}.",
       "item": [
         {
           "name": "Health: ready",
@@ -769,14 +769,11 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{keymasterUrl}}/api/keymaster/q/health/ready",
+              "raw": "{{managementUrl}}/health/ready",
               "host": [
-                "{{keymasterUrl}}"
+                "{{managementUrl}}"
               ],
               "path": [
-                "api",
-                "keymaster",
-                "q",
                 "health",
                 "ready"
               ]
@@ -793,14 +790,11 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{keymasterUrl}}/api/keymaster/q/health/live",
+              "raw": "{{managementUrl}}/health/live",
               "host": [
-                "{{keymasterUrl}}"
+                "{{managementUrl}}"
               ],
               "path": [
-                "api",
-                "keymaster",
-                "q",
                 "health",
                 "live"
               ]
@@ -817,14 +811,11 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{keymasterUrl}}/api/keymaster/q/health/started",
+              "raw": "{{managementUrl}}/health/started",
               "host": [
-                "{{keymasterUrl}}"
+                "{{managementUrl}}"
               ],
               "path": [
-                "api",
-                "keymaster",
-                "q",
                 "health",
                 "started"
               ]
@@ -841,21 +832,18 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{keymasterUrl}}/api/keymaster/q/swagger-ui",
+              "raw": "{{managementUrl}}/swagger-ui",
               "host": [
-                "{{keymasterUrl}}"
+                "{{managementUrl}}"
               ],
               "path": [
-                "api",
-                "keymaster",
-                "q",
                 "swagger-ui"
               ]
             },
             "auth": {
               "type": "noauth"
             },
-            "description": "Нужен KEYMASTER_OPENAPI_ENABLED=true."
+            "description": "Нужен KEYMASTER_SWAGGER_UI_ENABLED=true."
           },
           "response": []
         },
@@ -865,14 +853,11 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{keymasterUrl}}/api/keymaster/q/openapi",
+              "raw": "{{managementUrl}}/openapi",
               "host": [
-                "{{keymasterUrl}}"
+                "{{managementUrl}}"
               ],
               "path": [
-                "api",
-                "keymaster",
-                "q",
                 "openapi"
               ]
             },
@@ -1746,6 +1731,11 @@
     {
       "key": "keymasterUrl",
       "value": "http://localhost:8082",
+      "type": "string"
+    },
+    {
+      "key": "managementUrl",
+      "value": "http://localhost:9000",
       "type": "string"
     },
     {
