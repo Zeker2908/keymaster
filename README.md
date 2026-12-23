@@ -343,6 +343,8 @@ docker pull zeker2908/keymaster:latest
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
+| `APP_HOST` | `0.0.0.0` | Адрес, на котором слушает HTTP-интерфейс приложения (`quarkus.http.host`) |
+| `APP_PORT` | `8080` | Порт HTTP-интерфейса приложения (`quarkus.http.port`); management-интерфейс остаётся на `9000` |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | — (`%prod`) | Подключение к PostgreSQL |
 | `JWT_ISSUER` | — (`%prod`) | Значение `iss` в access-токенах |
 | `JWT_AUDIENCE` | — (`%prod`) | Значение `aud`; должно совпадать с конфигом гейтвея |
