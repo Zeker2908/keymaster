@@ -134,8 +134,8 @@ curl -fsS http://localhost:9000/health/ready       # keymaster: management-ин�
 | `gatekeeper` | http://localhost:8080 | единая точка входа стенда; sidecar для сервиса `keymaster` |
 | `keymaster` (напрямую) | http://localhost:8082/api/keymaster | только loopback, для отладки |
 | `keymaster` management | http://localhost:9000 | только loopback: health, метрики, Swagger UI и OpenAPI (без префикса `/api/keymaster`) |
-| Swagger UI | http://localhost:9000/swagger-ui | включается `KEYMASTER_SWAGGER_UI_ENABLED=true` (в compose включён) |
-| OpenAPI JSON | http://localhost:9000/openapi?format=json | включается `KEYMASTER_OPENAPI_ENABLED=true` (в compose включён) |
+| Swagger UI | http://localhost:9000/swagger-ui | включается `SWAGGER_UI_ENABLED=true` (в compose включён) |
+| OpenAPI JSON | http://localhost:9000/openapi?format=json | включается `OPENAPI_ENABLED=true` (в compose включён) |
 | Метрики Prometheus | http://localhost:9000/metrics | management-интерфейс, только loopback |
 | Grafana | http://localhost:3000 | `${GRAFANA_USER:-admin}` / `${GRAFANA_PASSWORD}` из `.env` |
 | Prometheus | http://localhost:9090 | метрики контейнеров и приложения |
@@ -258,8 +258,8 @@ docker pull zeker2908/keymaster:latest
 
 Служебные эндпоинты Quarkus (`/health/*`, `/metrics`, `/openapi`, `/swagger-ui`) вынесены на management-интерфейс — отдельный HTTP-сервер на порту `9000` (`http://localhost:9000` в стенде). `quarkus.management.root-path=/`, поэтому они доступны от корня management-сервера: без префикса `/q` и без `/api/keymaster`. Через `gatekeeper` они не маршрутизируются.
 
-- **Swagger UI:** `http://localhost:9000/swagger-ui` (при `KEYMASTER_SWAGGER_UI_ENABLED=true`).
-- **OpenAPI JSON:** `http://localhost:9000/openapi?format=json` (при `KEYMASTER_OPENAPI_ENABLED=true`; можно включить без Swagger UI).
+- **Swagger UI:** `http://localhost:9000/swagger-ui` (при `SWAGGER_UI_ENABLED=true`).
+- **OpenAPI JSON:** `http://localhost:9000/openapi?format=json` (при `OPENAPI_ENABLED=true`; можно включить без Swagger UI).
 - **Postman:** [`postman/keymaster.postman_collection.json`](postman/keymaster.postman_collection.json) — готовая коллекция для стенда за `gatekeeper`.
 
 ### Аутентификация
@@ -345,13 +345,13 @@ docker pull zeker2908/keymaster:latest
 |---|---|---|
 | `APP_HOST` | `0.0.0.0` | Адрес, на котором слушает HTTP-интерфейс приложения (`quarkus.http.host`) |
 | `APP_PORT` | `8080` | Порт HTTP-интерфейса приложения (`quarkus.http.port`); management-интерфейс остаётся на `9000` |
+| `LOG_LEVEL` | `INFO` | Уровень логирования в prod |
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | — (`%prod`) | Подключение к PostgreSQL |
 | `JWT_ISSUER` | — (`%prod`) | Значение `iss` в access-токенах |
 | `JWT_AUDIENCE` | — (`%prod`) | Значение `aud`; должно совпадать с конфигом гейтвея |
 | `KEYMASTER_MASTER_KEY` | — (`%prod`) | Мастер-ключ AES-256-GCM для приватных ключей: 32 байта в base64 |
-| `KEYMASTER_OPENAPI_ENABLED` | `false` | Включает `/openapi` на management-порту `9000` |
-| `KEYMASTER_SWAGGER_UI_ENABLED` | `false` | Включает `/swagger-ui` на management-порту `9000` независимо от OpenAPI |
-| `KEYMASTER_LOG_LEVEL` | `INFO` | Уровень логирования в prod |
+| `OPENAPI_ENABLED` | `false` | Включает `/openapi` на management-порту `9000` |
+| `SWAGGER_UI_ENABLED` | `false` | Включает `/swagger-ui` на management-порту `9000` независимо от OpenAPI |
 | `BOOTSTRAP_ADMIN_ENABLED` | `false` | Создать первого админа при старте, если нет ни одного активного |
 | `BOOTSTRAP_ADMIN_LOGIN`, `BOOTSTRAP_ADMIN_PASSWORD` | — | Логин и пароль bootstrap-админа (только для стенда) |
 | `BOOTSTRAP_SIGNING_KEY_ENABLED` | `true` | Создать начальный signing-ключ, если в БД нет ключей |

@@ -62,8 +62,8 @@ services:
       SIGNING_ALLOWED_ALGORITHMS: ${SIGNING_ALLOWED_ALGORITHMS:-PS256}
       # OpenAPI и Swagger UI на management-порту 9000:
       # http://localhost:9000/openapi и http://localhost:9000/swagger-ui
-      KEYMASTER_OPENAPI_ENABLED: ${KEYMASTER_OPENAPI_ENABLED:-true}
-      KEYMASTER_SWAGGER_UI_ENABLED: ${KEYMASTER_SWAGGER_UI_ENABLED:-true}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
+      SWAGGER_UI_ENABLED: ${SWAGGER_UI_ENABLED:-true}
     ports:
       # Прямой доступ к keymaster только для отладки: снаружи сервис
       # должен быть доступен лишь через gatekeeper (ADR-001).

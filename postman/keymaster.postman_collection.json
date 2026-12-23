@@ -843,7 +843,7 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Нужен KEYMASTER_SWAGGER_UI_ENABLED=true."
+            "description": "Нужен SWAGGER_UI_ENABLED=true."
           },
           "response": []
         },
@@ -864,7 +864,7 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Нужен KEYMASTER_OPENAPI_ENABLED=true."
+            "description": "Нужен OPENAPI_ENABLED=true."
           },
           "response": []
         }
