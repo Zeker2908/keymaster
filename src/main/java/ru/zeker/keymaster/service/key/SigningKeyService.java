@@ -44,6 +44,8 @@ import java.util.function.Function;
 public class SigningKeyService {
 
     private static final int MAX_PLAN_ATTEMPTS = 3;
+    private static final int PURGE_BATCH_SIZE = 100;
+    private static final int MAX_PURGE_BATCHES = 10;
 
     private final SigningKeyRepository signingKeys;
     private final AuditService audits;
@@ -84,6 +86,32 @@ public class SigningKeyService {
                 .map(infos -> infos.stream()
                         .map(info -> SigningKeyView.of(info, lifecycle, now))
                         .toList());
+    }
+
+    public Uni<Long> purgeExpired() {
+        Instant cutoff = clock.instant().minus(keysConfig.retention());
+        return purgeExpired(cutoff, 0L, 0)
+                .invoke(deleted -> {
+                    if (deleted > 0) {
+                        log.info("Purged {} terminal signing keys with terminal timestamp before {}",
+                                deleted, cutoff);
+                    }
+                });
+    }
+
+    private Uni<Long> purgeExpired(Instant cutoff, long deleted, int batches) {
+        if (batches >= MAX_PURGE_BATCHES) {
+            return Uni.createFrom().item(deleted);
+        }
+
+        return Panache.withTransaction(() -> signingKeys.deleteTerminalBefore(cutoff, PURGE_BATCH_SIZE))
+                .chain(purged -> {
+                    long total = deleted + purged;
+                    if (purged < PURGE_BATCH_SIZE) {
+                        return Uni.createFrom().item(total);
+                    }
+                    return purgeExpired(cutoff, total, batches + 1);
+                });
     }
 
     public Uni<List<KeyHeader>> listPublished(Instant now) {

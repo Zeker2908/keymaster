@@ -86,7 +86,7 @@ flowchart TD
 - **Контракт с гейтвеем:** `gatekeeper` — sidecar одного upstream-сервиса. Переменная `UPSTREAM_SERVICE_NAME` обязательна, а `RULES_URL` указывает на `/api/keymaster/v1/rules` без параметра `service`: гейтвей сам добавляет и кодирует `?service=<UPSTREAM_SERVICE_NAME>`. Параметр `service` в `RULES_URL` запрещён, иначе конфигурация гейтвея отклоняется. `gatekeeper` синхронно загружает JWKS и правила при старте; если правила не загрузились (например, `400`, `404` или `503`), процесс завершается с ошибкой, а не работает без правил.
 - **Токены:** access-JWT короткоживущий (по умолчанию 15 минут), потому что гейтвей не проверяет отзыв access-токенов. Refresh-токены хранятся в БД только в виде SHA-256-хеша.
 - **Правила:** `/v1/rules` отдаёт согласованный снимок `{"public": [...], "rules": {"role": [...]}}` без поля `service`. Параметр `?service=<имя>` обязателен: без него или с невалидным именем — `400`, для сервиса без единого правила — `404 SERVICE_NOT_FOUND`, поэтому sidecar с непривязанными правилами сразу завершится на старте. `ETag` считается от содержимого документа, поэтому меняется при любых правках, включая миграции и ручной SQL ([ADR-011](docs/adr/011-internal-endpoints.md)).
-- **Ключи:** новый ключ сначала публикуется в JWKS как `PLANNED`, затем становится активным; старый остаётся в JWKS, пока не истекут подписанные им токены ([ADR-009](docs/adr/009-key-lifecycle.md), [ADR-013](docs/adr/013-jwks-publication.md)).
+- **Ключи:** новый ключ сначала публикуется в JWKS как `PLANNED`, затем становится активным; старый остаётся в JWKS, пока не истекут подписанные им токены. Отозванные и снятые ключи удаляются плановой очисткой после `SIGNING_KEY_RETENTION` ([ADR-009](docs/adr/009-key-lifecycle.md), [ADR-013](docs/adr/013-jwks-publication.md)).
 
 ## Стек
 
@@ -277,6 +277,10 @@ docker pull zeker2908/keymaster:latest
 | `POST /v1/auth/web/logout/all` | Выход из всех сессий для web |
 | `POST /v1/auth/password` | Смена собственного пароля; требует заголовки гейтвея и роль `account`, отзывает все сессии |
 
+Списки принципалов, правил роли и публичных правил возвращают страницу `PageResponse`:
+`{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}`.
+Параметры `page` (с 0) и `size` (1–200) опциональны; невалидные значения дают `400`.
+
 ### Пользователи и принципалы
 
 | Метод и путь | Назначение |
@@ -305,10 +309,10 @@ docker pull zeker2908/keymaster:latest
 | `GET /v1/admin/roles/{manager}/delegations` | Роли, назначаемые управляющей ролью |
 | `PUT /v1/admin/roles/{manager}/delegations/{assignable}` | Разрешить назначать роль (идемпотентно) |
 | `DELETE /v1/admin/roles/{manager}/delegations/{assignable}` | Запретить назначать роль (идемпотентно) |
-| `GET /v1/admin/roles/{role}/rules` | Правила роли; `?service=` — фильтр по микросервису |
+| `GET /v1/admin/roles/{role}/rules?page=0&size=20` | Страница правил роли; `?service=` — фильтр по микросервису |
 | `POST /v1/admin/roles/{role}/rules` | Добавить правило роли (`service`, `method`, `path`) |
 | `DELETE /v1/admin/roles/{role}/rules/{ruleId}` | Удалить правило роли |
-| `GET /v1/admin/rules/public` | Публичные правила; `?service=` — фильтр по микросервису |
+| `GET /v1/admin/rules/public?page=0&size=20` | Страница публичных правил; `?service=` — фильтр по микросервису |
 | `POST /v1/admin/rules/public` | Добавить публичное правило (`service`, `method`, `path`) |
 | `DELETE /v1/admin/rules/public/{ruleId}` | Удалить публичное правило |
 | `GET /v1/rules` | Согласованный набор RBAC-правил для гейтвея; обязательный `?service=` выбирает микросервис (без него или с невалидным — `400`, для сервиса без правил — `404`), формат ответа не меняется; поддерживает `If-None-Match` и `304` |
@@ -371,6 +375,10 @@ docker pull zeker2908/keymaster:latest
 | `KEY_ROTATION_CHECK_INTERVAL` | `PT1M` | Интервал проверки планировщика ротации |
 | `KEY_ROTATION_INITIAL_DELAY` | `PT30S` | Задержка первого тика планировщика |
 | `KEY_ROTATION_SCHEDULER_ENABLED` | `true` | Включён ли планировщик ротации (в `%test` выключен) |
+| `SIGNING_KEY_RETENTION` | `P30D` | Сколько хранить ключи после перехода в терминальное состояние (`revoked_at`/`remove_at`) до удаления |
+| `SIGNING_KEY_PURGE_INTERVAL` | `PT1H` | Интервал запуска очистки старых signing-ключей |
+| `SIGNING_KEY_PURGE_INITIAL_DELAY` | `PT1M` | Задержка первого запуска очистки |
+| `SIGNING_KEY_PURGE_SCHEDULER_ENABLED` | `true` | Включена ли плановая очистка signing-ключей (в `%test` выключена) |
 | `REFRESH_TOKEN_TTL` | `P7D` | Срок жизни refresh-токена |
 | `REFRESH_TOKEN_ABSOLUTE_TTL` | `P30D` | Абсолютный срок жизни цепочки refresh-сессии |
 | `MAX_SESSIONS` | `20` | Максимум активных сессий на принципала |
@@ -429,20 +437,20 @@ bash mvnw package -Pnative -DskipTests
 | Уровень | Примеры | Особенности |
 |---|---|---|
 | **Unit-тесты** | `KeyLifecycleTest`, `RotationPlannerTest`, `PathPatternTest`, `RulesValidatorTest`, `PasswordPolicyTest`, `EntityTagTest`, `KeyCipherTest` | JUnit 5 + Mockito, без БД и HTTP |
-| **Интеграционные (`@QuarkusTest`)** | `LoginIntegrationTest`, `RefreshIntegrationTest`, `AdminResourceIntegrationTest`, `DelegationAdminIntegrationTest`, `RuleAdminIntegrationTest`, `JwksResourceIntegrationTest`, `SigningKeyRotationServiceIntegrationTest`, `ClientResourceIntegrationTest` | HTTP через REST Assured, реальный PostgreSQL через Dev Services, проверка кодов ошибок, заголовков, аудита и транзакций |
+| **Интеграционные (`@QuarkusTest`)** | `LoginIntegrationTest`, `RefreshIntegrationTest`, `AdminResourceIntegrationTest`, `DelegationAdminIntegrationTest`, `RuleAdminIntegrationTest`, `JwksResourceIntegrationTest`, `SigningKeyRotationServiceIntegrationTest`, `SigningKeyPurgeIntegrationTest`, `ClientResourceIntegrationTest` | HTTP через REST Assured, реальный PostgreSQL через Dev Services, проверка кодов ошибок, заголовков, аудита и транзакций |
 | **Конкурентность** | `SigningKeyServiceRaceTest`, `SigningKeyRotationSchedulerIntegrationTest` | Гонки при ротации и блокировках ключей |
 | **E2E с реальным гейтвеем** | `RealGatewayRotationE2ETest` | Поднимает контейнер `zeker2908/gatekeeper:latest` с `UPSTREAM_SERVICE_NAME=keymaster` и проверяет ротацию ключа в JWKS гейтвея; автоматически пропускается через `Assumptions`, если Docker или образ недоступны |
 | **Контракт и OpenAPI** | `OpenApiTest`, `GatewayKeyRotationSimulationTest`, `RulesValidatorTest`, `JwksResourceIntegrationTest` | Проверка парсера и валидатора правил, формата JWKS/JWT и публикации OpenAPI/Swagger UI |
 | **Нагрузочные (k6)** | [`loadtest/README.md`](loadtest/README.md) | Отдельный стенд с [`docker-compose.loadtest.yml`](docker-compose.loadtest.yml) |
 
-На момент последнего прогона (20.12.2026, JDK 25): **449 тестов в 67 классах, 0 failures, 0 errors, 0 skipped**. Из них 38 классов — `@QuarkusTest`.
+На момент последнего прогона (24.12.2026, JDK 25): **464 теста в 69 классах, 0 failures, 0 errors, 0 skipped**. Из них 40 классов — `@QuarkusTest`.
 
 ### Особенности тестов
 
 - Интеграционные тесты работают с настоящей БД и реальными HTTP-эндпоинтами; тесты создают уникальные логины и роли и убирают за собой созданные сущности.
 - `audit_log` — append-only (триггеры запрещают `UPDATE`/`DELETE`/`TRUNCATE`), поэтому тесты ищут записи аудита по `target_id` и не пытаются очистить журнал.
 - Часть тестов временно меняет глобальное состояние (например, набор администраторов), поэтому рассчитаны на последовательный запуск (surefire по умолчанию последовательный).
-- Для `@QuarkusTest` включены OpenAPI и Swagger UI (`%test.keymaster.openapi.enabled=true`, `%test.keymaster.swagger-ui.enabled=true`), все 9 алгоритмов подписи и отключён фоновый планировщик ротации; тесты планировщика включают его отдельными профилями.
+- Для `@QuarkusTest` включены OpenAPI и Swagger UI (`%test.keymaster.openapi.enabled=true`, `%test.keymaster.swagger-ui.enabled=true`), все 9 алгоритмов подписи и отключены фоновые планировщики ротации и очистки ключей; тесты планировщиков включают отдельные профили.
 - `RealGatewayRotationE2ETest` требует Docker и локального образа/доступа к `zeker2908/gatekeeper:latest`; без них тест пропускается, а не падает.
 
 ### Нагрузочные тесты (k6)

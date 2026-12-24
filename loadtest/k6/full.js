@@ -1317,9 +1317,10 @@ export default function () {
   const roleRulesListRes = call('role_rules_list', 'GET',
     `${BASE}/v1/admin/roles/${roleRules}/rules`, { token: adminToken, expect: 200 });
   check(roleRulesListRes, {
-    'role_rules_list: пустой массив': () => {
-      const list = bodyJson(roleRulesListRes);
-      return Array.isArray(list) && list.length === 0;
+    'role_rules_list: пустая страница': () => {
+      const page = bodyJson(roleRulesListRes);
+      return page !== null && Array.isArray(page.content) && page.content.length === 0
+        && page.page === 0 && page.totalElements === 0;
     },
   });
 
@@ -1383,14 +1384,18 @@ export default function () {
     `${BASE}/v1/admin/roles/${roleRules}/rules`, { token: adminToken, expect: 200 });
   check(roleRulesAfterAddRes, {
     'role_rules_after_add: правило в списке': () => {
-      const list = bodyJson(roleRulesAfterAddRes);
-      return Array.isArray(list) && list.some((rule) => roleRule !== null && rule.id === roleRule.id);
+      const page = bodyJson(roleRulesAfterAddRes);
+      return page !== null && Array.isArray(page.content)
+        && page.content.some((rule) => roleRule !== null && rule.id === roleRule.id);
     },
   });
 
   const adminRoleRulesRes = call('admin_role_rules_list', 'GET',
     `${BASE}/v1/admin/roles/admin/rules`, { token: adminToken, expect: 200 });
-  const adminRoleRules = bodyJson(adminRoleRulesRes);
+  const adminRoleRulesPage = bodyJson(adminRoleRulesRes);
+  const adminRoleRules = adminRoleRulesPage !== null && Array.isArray(adminRoleRulesPage.content)
+    ? adminRoleRulesPage.content
+    : null;
   const adminSystemRuleId = Array.isArray(adminRoleRules) && adminRoleRules.length > 0
     ? adminRoleRules[0].id
     : newUuid();
@@ -1427,7 +1432,10 @@ export default function () {
     token: adminToken,
     expect: 200,
   });
-  const publicRules = bodyJson(publicRulesRes);
+  const publicRulesPage = bodyJson(publicRulesRes);
+  const publicRules = publicRulesPage !== null && Array.isArray(publicRulesPage.content)
+    ? publicRulesPage.content
+    : null;
   const loginRule = Array.isArray(publicRules)
     ? publicRules.find((rule) => rule.path === '/api/keymaster/v1/auth/login')
     : null;
@@ -1479,8 +1487,9 @@ export default function () {
   });
   check(publicRulesAfterAddRes, {
     'public_rules_after_add: новое правило в списке': () => {
-      const list = bodyJson(publicRulesAfterAddRes);
-      return Array.isArray(list) && list.some((rule) => publicRule !== null && rule.id === publicRule.id);
+      const page = bodyJson(publicRulesAfterAddRes);
+      return page !== null && Array.isArray(page.content)
+        && page.content.some((rule) => publicRule !== null && rule.id === publicRule.id);
     },
   });
 

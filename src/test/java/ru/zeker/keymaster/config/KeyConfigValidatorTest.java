@@ -92,6 +92,27 @@ class KeyConfigValidatorTest {
                 ));
     }
 
+    @Test
+    void rejectsNonPositiveRetentionAndPurgeInterval() {
+        KeysConfig zeroRetention = keys(MIN_ROTATION_PERIOD, VALID_TOLERANCE, Duration.ofMinutes(1));
+        when(zeroRetention.retention()).thenReturn(Duration.ZERO);
+        IllegalStateException retentionFailure = assertThrows(IllegalStateException.class, () ->
+                KeyConfigValidator.validate(
+                        signing(Algorithm.RS256, List.of(Algorithm.RS256)),
+                        zeroRetention
+                ));
+        assertTrue(retentionFailure.getMessage().contains("retention"));
+
+        KeysConfig zeroPurgeInterval = keys(MIN_ROTATION_PERIOD, VALID_TOLERANCE, Duration.ofMinutes(1));
+        when(zeroPurgeInterval.purgeInterval()).thenReturn(Duration.ZERO);
+        IllegalStateException intervalFailure = assertThrows(IllegalStateException.class, () ->
+                KeyConfigValidator.validate(
+                        signing(Algorithm.RS256, List.of(Algorithm.RS256)),
+                        zeroPurgeInterval
+                ));
+        assertTrue(intervalFailure.getMessage().contains("purge-interval"));
+    }
+
     private static SigningConfig signing(Algorithm algorithm, List<Algorithm> allowed) {
         SigningConfig config = mock(SigningConfig.class);
         when(config.algorithm()).thenReturn(algorithm);
@@ -108,6 +129,9 @@ class KeyConfigValidatorTest {
         when(config.rotationPeriod()).thenReturn(rotationPeriod);
         when(config.rotationTolerance()).thenReturn(tolerance);
         when(config.rotationCheckInterval()).thenReturn(checkInterval);
+        when(config.retention()).thenReturn(Duration.ofDays(30));
+        when(config.purgeInterval()).thenReturn(Duration.ofHours(1));
+        when(config.purgeInitialDelay()).thenReturn(Duration.ofMinutes(1));
         return config;
     }
 }

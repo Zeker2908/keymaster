@@ -61,6 +61,27 @@ public class KeyConfigValidator {
             throw new IllegalStateException(
                     "keymaster.keys.rotation-check-interval (" + rotationCheckInterval + ") must be positive");
         }
+
+        Duration retention = requireDuration(
+                keysConfig.retention(), "keymaster.keys.retention");
+        if (retention.isZero() || retention.isNegative()) {
+            throw new IllegalStateException(
+                    "keymaster.keys.retention (" + retention + ") must be positive");
+        }
+
+        Duration purgeInterval = requireDuration(
+                keysConfig.purgeInterval(), "keymaster.keys.purge-interval");
+        if (purgeInterval.isZero() || purgeInterval.isNegative()) {
+            throw new IllegalStateException(
+                    "keymaster.keys.purge-interval (" + purgeInterval + ") must be positive");
+        }
+
+        Duration purgeInitialDelay = requireDuration(
+                keysConfig.purgeInitialDelay(), "keymaster.keys.purge-initial-delay");
+        if (purgeInitialDelay.isNegative()) {
+            throw new IllegalStateException(
+                    "keymaster.keys.purge-initial-delay (" + purgeInitialDelay + ") must not be negative");
+        }
     }
 
     private static Duration requireDuration(Duration value, String property) {

@@ -1,9 +1,12 @@
 package ru.zeker.keymaster.repository;
 
+import io.quarkus.hibernate.reactive.panache.PanacheQuery;
 import io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import ru.zeker.keymaster.domain.entity.RoleRule;
+import ru.zeker.keymaster.dto.response.PageResponse;
+import ru.zeker.keymaster.util.ReactivePagination;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,15 +18,11 @@ public class RoleRuleRepository implements PanacheRepositoryBase<RoleRule, UUID>
         return PersistenceErrors.translate(persistAndFlush(rule));
     }
 
-    public Uni<List<RoleRule>> findByRoleId(UUID roleId) {
-        return find("role.id = ?1 order by service, path, method", roleId).list();
-    }
-
-    public Uni<List<RoleRule>> findByRoleId(UUID roleId, String service) {
-        if (service == null) {
-            return findByRoleId(roleId);
-        }
-        return find("role.id = ?1 and service = ?2 order by path, method", roleId, service).list();
+    public Uni<PageResponse<RoleRule>> findByRoleId(UUID roleId, String service, int page, int size) {
+        PanacheQuery<RoleRule> query = service == null
+                ? find("role.id = ?1 order by service, path, method", roleId)
+                : find("role.id = ?1 and service = ?2 order by path, method", roleId, service);
+        return ReactivePagination.paginate(query, page, size);
     }
 
     public Uni<List<String>> findPathsByRoleId(UUID roleId) {

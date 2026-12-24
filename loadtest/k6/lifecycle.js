@@ -670,8 +670,8 @@ export function lifecycle(data) {
       `/v1/admin/roles/${encodeURIComponent(roleUser)}/rules`, {
         token: secondToken,
         expect: 200,
-      }, (res, body) => Array.isArray(body)
-        && roleRules.every((rule) => body.some((item) => item.id === rule.id)));
+      }, (res, body) => body !== null && Array.isArray(body.content)
+        && roleRules.every((rule) => body.content.some((item) => item.id === rule.id)));
     if (!listedRoleRules.ok) {
       // Ошибка уже учтена в lc_business_errors; продолжаем, чтобы завершить цикл.
     }
@@ -702,8 +702,8 @@ export function lifecycle(data) {
       `/v1/admin/rules/public?service=${encodeURIComponent(lastPublic.service)}`, {
         token: secondToken,
         expect: 200,
-      }, (res, body) => Array.isArray(body)
-        && body.some((item) => item.id === lastPublic.id
+      }, (res, body) => body !== null && Array.isArray(body.content)
+        && body.content.some((item) => item.id === lastPublic.id
           && item.service === lastPublic.service
           && item.method === lastPublic.method
           && item.path === lastPublic.path));

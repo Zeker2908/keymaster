@@ -25,6 +25,14 @@ public interface KeysConfig {
 
     boolean rotationSchedulerEnabled();
 
+    Duration retention();
+
+    Duration purgeInterval();
+
+    Duration purgeInitialDelay();
+
+    boolean purgeSchedulerEnabled();
+
     @NotBlank
     @ValidMasterKey
     String masterKey();

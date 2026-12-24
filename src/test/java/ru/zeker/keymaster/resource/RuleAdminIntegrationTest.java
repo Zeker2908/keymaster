@@ -206,9 +206,13 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/roles/{role}/rules", role)
                 .then()
                 .statusCode(200)
-                .body("size()", equalTo(1))
-                .body("[0].id", equalTo(ruleId))
-                .body("[0].service", equalTo("keymaster"));
+                .body("content.size()", equalTo(1))
+                .body("content[0].id", equalTo(ruleId))
+                .body("content[0].service", equalTo("keymaster"))
+                .body("page", equalTo(0))
+                .body("size", equalTo(20))
+                .body("totalElements", equalTo(1))
+                .body("totalPages", equalTo(1));
 
         assertEquals(
                 List.of(Map.of("method", "POST", "path", "/rbac-test/orders")),
@@ -232,7 +236,9 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/roles/{role}/rules", role)
                 .then()
                 .statusCode(200)
-                .body("size()", equalTo(0));
+                .body("content.size()", equalTo(0))
+                .body("totalElements", equalTo(0))
+                .body("totalPages", equalTo(0));
 
         given()
                 .when()
@@ -275,7 +281,7 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/roles/{role}/rules", "admin")
                 .then()
                 .statusCode(200)
-                .extract().jsonPath().getString("[0].id");
+                .extract().jsonPath().getString("content[0].id");
 
         adminRequest()
                 .when()
@@ -292,8 +298,9 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/rules/public")
                 .then()
                 .statusCode(200)
-                .body("find { it.path == '" + LOGIN_PATH + "' }.system", equalTo(true))
-                .extract().jsonPath().getString("find { it.path == '" + LOGIN_PATH + "' }.id");
+                .body("content.find { it.path == '" + LOGIN_PATH + "' }.system", equalTo(true))
+                .extract().jsonPath().getString(
+                        "content.find { it.path == '" + LOGIN_PATH + "' }.id");
 
         adminRequest()
                 .when()
@@ -443,33 +450,36 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/roles/{role}/rules", role)
                 .then()
                 .statusCode(200)
-                .body("size()", equalTo(2));
+                .body("content.size()", equalTo(2))
+                .body("totalElements", equalTo(2));
 
         adminRequest()
                 .when()
                 .get("/v1/admin/roles/{role}/rules?service=gatekeeper", role)
                 .then()
                 .statusCode(200)
-                .body("size()", equalTo(1))
-                .body("[0].service", equalTo("gatekeeper"));
+                .body("content.size()", equalTo(1))
+                .body("content[0].service", equalTo("gatekeeper"))
+                .body("totalElements", equalTo(1));
 
         adminRequest()
                 .when()
                 .get("/v1/admin/roles/{role}/rules?service=keymaster", role)
                 .then()
                 .statusCode(200)
-                .body("size()", equalTo(1))
-                .body("[0].service", equalTo("keymaster"));
+                .body("content.size()", equalTo(1))
+                .body("content[0].service", equalTo("keymaster"))
+                .body("totalElements", equalTo(1));
 
         adminRequest()
                 .when()
                 .get("/v1/admin/rules/public?service=keymaster")
                 .then()
                 .statusCode(200)
-                .body("path", hasItem(keymasterPublic))
-                .body("path", hasItem(sharedPublic))
-                .body("path", not(hasItem(gatekeeperPublic)))
-                .body("find { it.path == '" + keymasterPublic + "' }.service",
+                .body("content.path", hasItem(keymasterPublic))
+                .body("content.path", hasItem(sharedPublic))
+                .body("content.path", not(hasItem(gatekeeperPublic)))
+                .body("content.find { it.path == '" + keymasterPublic + "' }.service",
                         equalTo("keymaster"));
 
         adminRequest()
@@ -477,10 +487,10 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .get("/v1/admin/rules/public?service=gatekeeper")
                 .then()
                 .statusCode(200)
-                .body("path", hasItem(gatekeeperPublic))
-                .body("path", hasItem(sharedPublic))
-                .body("path", not(hasItem(keymasterPublic)))
-                .body("find { it.path == '" + gatekeeperPublic + "' }.service",
+                .body("content.path", hasItem(gatekeeperPublic))
+                .body("content.path", hasItem(sharedPublic))
+                .body("content.path", not(hasItem(keymasterPublic)))
+                .body("content.find { it.path == '" + gatekeeperPublic + "' }.service",
                         equalTo("gatekeeper"));
 
         given()
@@ -625,6 +635,94 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .statusCode(400)
                 .body("error", equalTo("INVALID_RULE"))
                 .body("details[0].message", containsString("200"));
+    }
+
+    @Test
+    void paginatesRoleRulesAndPublicRules() {
+        String role = createTestRole();
+        for (int i = 0; i < 5; i++) {
+            addRoleRule(role, "keymaster", "GET", "/rbac-test/page-" + i)
+                    .then().statusCode(201);
+        }
+
+        adminRequest()
+                .queryParam("page", 0)
+                .queryParam("size", 2)
+                .when()
+                .get("/v1/admin/roles/{role}/rules", role)
+                .then()
+                .statusCode(200)
+                .body("content.size()", equalTo(2))
+                .body("content[0].path", equalTo("/rbac-test/page-0"))
+                .body("content[1].path", equalTo("/rbac-test/page-1"))
+                .body("page", equalTo(0))
+                .body("size", equalTo(2))
+                .body("totalElements", equalTo(5))
+                .body("totalPages", equalTo(3));
+
+        adminRequest()
+                .queryParam("page", 2)
+                .queryParam("size", 2)
+                .when()
+                .get("/v1/admin/roles/{role}/rules", role)
+                .then()
+                .statusCode(200)
+                .body("content.size()", equalTo(1))
+                .body("content[0].path", equalTo("/rbac-test/page-4"))
+                .body("page", equalTo(2))
+                .body("totalElements", equalTo(5))
+                .body("totalPages", equalTo(3));
+
+        for (int i = 0; i < 5; i++) {
+            addPublicRule("keymaster", "GET", "/rbac-test/public-page-" + i)
+                    .then().statusCode(201);
+        }
+
+        Response firstPublicPage = adminRequest()
+                .queryParam("page", 0)
+                .queryParam("size", 3)
+                .when()
+                .get("/v1/admin/rules/public");
+
+        firstPublicPage.then()
+                .statusCode(200)
+                .body("content.size()", equalTo(3))
+                .body("page", equalTo(0))
+                .body("size", equalTo(3));
+
+        Response secondPublicPage = adminRequest()
+                .queryParam("page", 1)
+                .queryParam("size", 3)
+                .when()
+                .get("/v1/admin/rules/public");
+
+        secondPublicPage.then()
+                .statusCode(200)
+                .body("content.size()", equalTo(3))
+                .body("page", equalTo(1));
+
+        assertEquals(firstPublicPage.jsonPath().getInt("totalElements"),
+                secondPublicPage.jsonPath().getInt("totalElements"));
+        assertTrue(secondPublicPage.jsonPath().getInt("totalPages") >= 2);
+    }
+
+    @Test
+    void rejectsInvalidRuleListPagination() {
+        String role = createTestRole();
+
+        for (String query : List.of("page=-1", "size=0", "size=201")) {
+            adminRequest()
+                    .when()
+                    .get("/v1/admin/roles/{role}/rules?" + query, role)
+                    .then()
+                    .statusCode(400);
+
+            adminRequest()
+                    .when()
+                    .get("/v1/admin/rules/public?" + query)
+                    .then()
+                    .statusCode(400);
+        }
     }
 
     private String createTestRole() {

@@ -28,6 +28,7 @@ import ru.zeker.keymaster.domain.rules.RulesValidator;
 import ru.zeker.keymaster.domain.rules.ServiceName;
 import ru.zeker.keymaster.domain.rules.StoredRules;
 import ru.zeker.keymaster.dto.request.NewRuleRequest;
+import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.RuleResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -45,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Slf4j
 @ApplicationScoped
@@ -80,16 +82,34 @@ public class RuleService {
         }
     }
 
-    public Uni<List<RuleResponse>> listRoleRules(String roleName, String service) {
+    public Uni<PageResponse<RuleResponse>> listRoleRules(
+            String roleName,
+            String service,
+            int page,
+            int size
+    ) {
         return Panache.withSession(() -> roles.findByName(roleName)
                 .onItem().ifNull().failWith(() -> new KeyMasterException(ErrorCode.ROLE_NOT_FOUND))
-                .chain(role -> roleRules.findByRoleId(role.getId(), service))
-                .map(rules -> rules.stream().map(mapper::toResponse).toList()));
+                .chain(role -> roleRules.findByRoleId(role.getId(), service, page, size))
+                .map(result -> mapPage(result, mapper::toResponse)));
     }
 
-    public Uni<List<RuleResponse>> listPublicRules(String service) {
-        return Panache.withSession(() -> publicRules.findAllOrdered(service)
-                .map(rules -> rules.stream().map(mapper::toResponse).toList()));
+    public Uni<PageResponse<RuleResponse>> listPublicRules(String service, int page, int size) {
+        return Panache.withSession(() -> publicRules.findAllOrdered(service, page, size)
+                .map(result -> mapPage(result, mapper::toResponse)));
+    }
+
+    private static <T> PageResponse<RuleResponse> mapPage(
+            PageResponse<T> page,
+            Function<T, RuleResponse> mapper
+    ) {
+        return new PageResponse<>(
+                page.content().stream().map(mapper).toList(),
+                page.page(),
+                page.size(),
+                page.totalElements(),
+                page.totalPages()
+        );
     }
 
     public Uni<RuleResponse> addRoleRule(Actor actor, String roleName, NewRuleRequest request) {

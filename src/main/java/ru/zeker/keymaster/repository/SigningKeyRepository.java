@@ -170,4 +170,23 @@ public class SigningKeyRepository implements PanacheRepositoryBase<SigningKey, S
                         .setParameter("kid", kid)
                         .executeUpdate()));
     }
+
+    public Uni<Integer> deleteTerminalBefore(Instant cutoff, int limit) {
+        return PersistenceErrors.translate(getSession()
+                .chain(session -> session.createNativeQuery("""
+                                DELETE FROM {h-schema}signing_key
+                                WHERE kid IN (
+                                    SELECT kid
+                                    FROM {h-schema}signing_key
+                                    WHERE (revoked_at IS NOT NULL OR remove_at IS NOT NULL)
+                                      AND COALESCE(revoked_at, remove_at) < :cutoff
+                                    ORDER BY COALESCE(revoked_at, remove_at), kid
+                                    LIMIT :limit
+                                    FOR UPDATE SKIP LOCKED
+                                )
+                                """)
+                        .setParameter("cutoff", cutoff)
+                        .setParameter("limit", limit)
+                        .executeUpdate()));
+    }
 }

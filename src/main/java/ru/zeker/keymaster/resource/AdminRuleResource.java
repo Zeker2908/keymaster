@@ -4,10 +4,13 @@ package ru.zeker.keymaster.resource;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -28,11 +31,11 @@ import ru.zeker.keymaster.annotation.RequireAdmin;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.dto.request.NewRuleRequest;
+import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.RuleResponse;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.service.RuleService;
 
-import java.util.List;
 import java.util.UUID;
 
 @Path("/v1/admin")
@@ -65,20 +68,31 @@ public class AdminRuleResource {
             summary = "Правила роли",
             description = "Возвращает правила указанной роли; можно отфильтровать по имени сервиса."
     )
-    @APIResponse(responseCode = "200", description = "Список правил")
+    @APIResponse(
+            responseCode = "200",
+            description = "Страница правил роли",
+            content = @Content(schema = @Schema(implementation = PageResponse.class))
+    )
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректные параметры пагинации",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
     @APIResponse(
             responseCode = "404",
             description = "Роль не найдена",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
     )
-    public Uni<List<RuleResponse>> listRoleRules(
+    public Uni<PageResponse<RuleResponse>> listRoleRules(
             @PathParam("role")
             @Pattern(regexp = Patterns.ROLE_NAME, message = "must be a valid role name")
             String role,
             @QueryParam("service")
             @Pattern(regexp = Patterns.SERVICE_NAME, message = "must be a valid service name")
-            String service) {
-        return rules.listRoleRules(role, service);
+            String service,
+            @QueryParam("page") @DefaultValue("0") @Min(0) int page,
+            @QueryParam("size") @DefaultValue("20") @Min(1) @Max(200) int size) {
+        return rules.listRoleRules(role, service, page, size);
     }
 
     @POST
@@ -146,12 +160,23 @@ public class AdminRuleResource {
             summary = "Публичные правила",
             description = "Возвращает публичные правила; можно отфильтровать по имени сервиса."
     )
-    @APIResponse(responseCode = "200", description = "Список публичных правил")
-    public Uni<List<RuleResponse>> listPublicRules(
+    @APIResponse(
+            responseCode = "200",
+            description = "Страница публичных правил",
+            content = @Content(schema = @Schema(implementation = PageResponse.class))
+    )
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректные параметры пагинации",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    public Uni<PageResponse<RuleResponse>> listPublicRules(
             @QueryParam("service")
             @Pattern(regexp = Patterns.SERVICE_NAME, message = "must be a valid service name")
-            String service) {
-        return rules.listPublicRules(service);
+            String service,
+            @QueryParam("page") @DefaultValue("0") @Min(0) int page,
+            @QueryParam("size") @DefaultValue("20") @Min(1) @Max(200) int size) {
+        return rules.listPublicRules(service, page, size);
     }
 
     @POST
