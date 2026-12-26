@@ -281,6 +281,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
                 key.spki(),
                 new byte[]{1, 2, 3},
                 new byte[12],
+                1,
                 OffsetDateTime.now(ZoneOffset.UTC),
                 toOffset(timeline.publishAt()),
                 toOffset(timeline.activateAt()),
@@ -292,13 +293,13 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
     private void insertStoredKey(StoredKey key) {
         pool.preparedQuery("""
                         INSERT INTO keymaster.signing_key (
-                            kid, alg, public_key, private_key_enc, nonce,
+                            kid, alg, public_key, private_key_enc, nonce, master_key_version,
                             created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         )
                         VALUES (
-                            $1, $2, $3::bytea, $4::bytea, $5::bytea,
-                            $6::timestamptz, $7::timestamptz, $8::timestamptz,
-                            $9::timestamptz, $10::timestamptz, $11::timestamptz
+                            $1, $2, $3::bytea, $4::bytea, $5::bytea, $6,
+                            $7::timestamptz, $8::timestamptz, $9::timestamptz,
+                            $10::timestamptz, $11::timestamptz, $12::timestamptz
                         )
                         """)
                 .execute(Tuple.from(new Object[]{
@@ -307,6 +308,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
                         Buffer.buffer(key.publicKey()),
                         Buffer.buffer(key.privateKeyEnc()),
                         Buffer.buffer(key.nonce()),
+                        key.masterKeyVersion(),
                         key.createdAt(),
                         key.publishAt(),
                         key.activateAt(),
@@ -318,7 +320,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
 
     private List<StoredKey> loadSigningKeys() {
         return pool.query("""
-                        SELECT kid, alg, public_key, private_key_enc, nonce,
+                        SELECT kid, alg, public_key, private_key_enc, nonce, master_key_version,
                                created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         FROM keymaster.signing_key
                         ORDER BY kid
@@ -334,6 +336,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
                                 row.getBuffer("public_key").getBytes(),
                                 row.getBuffer("private_key_enc").getBytes(),
                                 row.getBuffer("nonce").getBytes(),
+                                row.getInteger("master_key_version"),
                                 row.getOffsetDateTime("created_at"),
                                 row.getOffsetDateTime("publish_at"),
                                 row.getOffsetDateTime("activate_at"),
@@ -376,6 +379,7 @@ class JwksResourceIntegrationTest extends IntegrationTestBase {
             byte[] publicKey,
             byte[] privateKeyEnc,
             byte[] nonce,
+            int masterKeyVersion,
             OffsetDateTime createdAt,
             OffsetDateTime publishAt,
             OffsetDateTime activateAt,

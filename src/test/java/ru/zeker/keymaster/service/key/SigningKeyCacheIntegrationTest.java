@@ -172,7 +172,7 @@ class SigningKeyCacheIntegrationTest extends IntegrationTestBase {
 
         byte[] decrypted = cipher.decrypt(new EncryptedKey(
                 stored.privateKeyEnc(),
-                stored.nonce()), kid);
+                stored.nonce()), kid, stored.masterKeyVersion());
 
         try {
             assertEquals(Algorithm.ES384.name(), stored.alg());

@@ -86,7 +86,7 @@ flowchart TD
 - **Контракт с гейтвеем:** `gatekeeper` — sidecar одного upstream-сервиса. Переменная `UPSTREAM_SERVICE_NAME` обязательна, а `RULES_URL` указывает на `/api/keymaster/v1/rules` без параметра `service`: гейтвей сам добавляет и кодирует `?service=<UPSTREAM_SERVICE_NAME>`. Параметр `service` в `RULES_URL` запрещён, иначе конфигурация гейтвея отклоняется. `gatekeeper` синхронно загружает JWKS и правила при старте; если правила не загрузились (например, `400`, `404` или `503`), процесс завершается с ошибкой, а не работает без правил.
 - **Токены:** access-JWT короткоживущий (по умолчанию 15 минут), потому что гейтвей не проверяет отзыв access-токенов. Refresh-токены хранятся в БД только в виде SHA-256-хеша.
 - **Правила:** `/v1/rules` отдаёт согласованный снимок `{"public": [...], "rules": {"role": [...]}}` без поля `service`. Параметр `?service=<имя>` обязателен: без него или с невалидным именем — `400`, для сервиса без единого правила — `404 SERVICE_NOT_FOUND`, поэтому sidecar с непривязанными правилами сразу завершится на старте. `ETag` считается от содержимого документа, поэтому меняется при любых правках, включая миграции и ручной SQL ([ADR-011](docs/adr/011-internal-endpoints.md)).
-- **Ключи:** новый ключ сначала публикуется в JWKS как `PLANNED`, затем становится активным; старый остаётся в JWKS, пока не истекут подписанные им токены. Отозванные и снятые ключи удаляются плановой очисткой после `SIGNING_KEY_RETENTION` ([ADR-009](docs/adr/009-key-lifecycle.md), [ADR-013](docs/adr/013-jwks-publication.md)).
+- **Ключи:** новый ключ сначала публикуется в JWKS как `PLANNED`, затем становится активным; старый остаётся в JWKS, пока не истекут подписанные им токены. Отозванные и снятые ключи удаляются плановой очисткой после `SIGNING_KEY_RETENTION` ([ADR-009](docs/adr/009-key-lifecycle.md), [ADR-013](docs/adr/013-jwks-publication.md)). Приватные ключи зашифрованы кольцом мастер-ключей; аварийная ротация мастер-ключа — [ADR-024](docs/adr/024-master-key-rotation.md).
 
 ## Стек
 
@@ -113,7 +113,7 @@ flowchart TD
 git clone https://github.com/Zeker2908/keymaster.git
 cd keymaster
 cp .env.example .env
-# заполните в .env: DB_PASS, KEYMASTER_MASTER_KEY (openssl rand -base64 32),
+# заполните в .env: DB_PASS, KEYMASTER_MASTER_KEYS (JSON-кольцо, ключ: openssl rand -base64 32),
 # BOOTSTRAP_ADMIN_PASSWORD и GRAFANA_PASSWORD
 docker compose up -d --build
 ```
@@ -151,8 +151,8 @@ DB_USER=keymaster
 DB_PASS=<пароль БД>
 JWT_ISSUER=keymaster
 JWT_AUDIENCE=gatekeeper
-# 32 байта в base64: openssl rand -base64 32
-KEYMASTER_MASTER_KEY=<сгенерировать>
+# JSON-кольцо мастер-ключей; ключ — 32 байта в base64: openssl rand -base64 32
+KEYMASTER_MASTER_KEYS={"active_version":1,"keys":{"1":"<сгенерировать>"}}
 BOOTSTRAP_ADMIN_LOGIN=admin
 BOOTSTRAP_ADMIN_PASSWORD=<пароль по политике: >= 15 символов, буква, цифра, спецсимвол>
 GRAFANA_USER=admin
@@ -178,7 +178,7 @@ bash mvnw quarkus:dev
 bash mvnw package
 DB_HOST=localhost DB_NAME=keymaster DB_USER=keymaster DB_PASS=change-me \
 JWT_ISSUER=keymaster JWT_AUDIENCE=gatekeeper \
-KEYMASTER_MASTER_KEY=<base64-32-bytes> \
+KEYMASTER_MASTER_KEYS='{"active_version":1,"keys":{"1":"<base64-32-bytes>"}}' \
 java -jar target/quarkus-app/quarkus-run.jar
 ```
 
@@ -353,7 +353,7 @@ docker pull zeker2908/keymaster:latest
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | — (`%prod`) | Подключение к PostgreSQL |
 | `JWT_ISSUER` | — (`%prod`) | Значение `iss` в access-токенах |
 | `JWT_AUDIENCE` | — (`%prod`) | Значение `aud`; должно совпадать с конфигом гейтвея |
-| `KEYMASTER_MASTER_KEY` | — (`%prod`) | Мастер-ключ AES-256-GCM для приватных ключей: 32 байта в base64 |
+| `KEYMASTER_MASTER_KEYS` | — (`%prod`) | JSON-кольцо мастер-ключей AES-256-GCM для приватных ключей: `{"active_version":N,"keys":{"N":"<base64 32 bytes>"}}`; аварийная ротация — [ADR-024](docs/adr/024-master-key-rotation.md) |
 | `OPENAPI_ENABLED` | `false` | Включает `/openapi` на management-порту `9000` |
 | `SWAGGER_UI_ENABLED` | `false` | Включает `/swagger-ui` на management-порту `9000` независимо от OpenAPI |
 | `BOOTSTRAP_ADMIN_ENABLED` | `false` | Создать первого админа при старте, если нет ни одного активного |
@@ -379,6 +379,9 @@ docker pull zeker2908/keymaster:latest
 | `SIGNING_KEY_PURGE_INTERVAL` | `PT1H` | Интервал запуска очистки старых signing-ключей |
 | `SIGNING_KEY_PURGE_INITIAL_DELAY` | `PT1M` | Задержка первого запуска очистки |
 | `SIGNING_KEY_PURGE_SCHEDULER_ENABLED` | `true` | Включена ли плановая очистка signing-ключей (в `%test` выключена) |
+| `MASTER_KEY_REENCRYPT_INTERVAL` | `PT1M` | Интервал перешифрования signing-ключей на активную версию мастер-ключа |
+| `MASTER_KEY_REENCRYPT_INITIAL_DELAY` | `PT30S` | Задержка первого тика перешифрования |
+| `MASTER_KEY_REENCRYPT_SCHEDULER_ENABLED` | `true` | Включён ли планировщик перешифрования (в `%test` выключен) |
 | `REFRESH_TOKEN_TTL` | `P7D` | Срок жизни refresh-токена |
 | `REFRESH_TOKEN_ABSOLUTE_TTL` | `P30D` | Абсолютный срок жизни цепочки refresh-сессии |
 | `MAX_SESSIONS` | `20` | Максимум активных сессий на принципала |
@@ -436,8 +439,8 @@ bash mvnw package -Pnative -DskipTests
 
 | Уровень | Примеры | Особенности |
 |---|---|---|
-| **Unit-тесты** | `KeyLifecycleTest`, `RotationPlannerTest`, `PathPatternTest`, `RulesValidatorTest`, `PasswordPolicyTest`, `EntityTagTest`, `KeyCipherTest` | JUnit 5 + Mockito, без БД и HTTP |
-| **Интеграционные (`@QuarkusTest`)** | `LoginIntegrationTest`, `RefreshIntegrationTest`, `AdminResourceIntegrationTest`, `DelegationAdminIntegrationTest`, `RuleAdminIntegrationTest`, `JwksResourceIntegrationTest`, `SigningKeyRotationServiceIntegrationTest`, `SigningKeyPurgeIntegrationTest`, `ClientResourceIntegrationTest` | HTTP через REST Assured, реальный PostgreSQL через Dev Services, проверка кодов ошибок, заголовков, аудита и транзакций |
+| **Unit-тесты** | `KeyLifecycleTest`, `RotationPlannerTest`, `PathPatternTest`, `RulesValidatorTest`, `PasswordPolicyTest`, `EntityTagTest`, `KeyCipherTest`, `MasterKeyRingTest` | JUnit 5 + Mockito, без БД и HTTP |
+| **Интеграционные (`@QuarkusTest`)** | `LoginIntegrationTest`, `RefreshIntegrationTest`, `AdminResourceIntegrationTest`, `DelegationAdminIntegrationTest`, `RuleAdminIntegrationTest`, `JwksResourceIntegrationTest`, `SigningKeyRotationServiceIntegrationTest`, `SigningKeyPurgeIntegrationTest`, `MasterKeyReencryptionIntegrationTest`, `ClientResourceIntegrationTest` | HTTP через REST Assured, реальный PostgreSQL через Dev Services, проверка кодов ошибок, заголовков, аудита и транзакций |
 | **Конкурентность** | `SigningKeyServiceRaceTest`, `SigningKeyRotationSchedulerIntegrationTest` | Гонки при ротации и блокировках ключей |
 | **E2E с реальным гейтвеем** | `RealGatewayRotationE2ETest` | Поднимает контейнер `zeker2908/gatekeeper:latest` с `UPSTREAM_SERVICE_NAME=keymaster` и проверяет ротацию ключа в JWKS гейтвея; автоматически пропускается через `Assumptions`, если Docker или образ недоступны |
 | **Контракт и OpenAPI** | `OpenApiTest`, `GatewayKeyRotationSimulationTest`, `RulesValidatorTest`, `JwksResourceIntegrationTest` | Проверка парсера и валидатора правил, формата JWKS/JWT и публикации OpenAPI/Swagger UI |
@@ -450,7 +453,7 @@ bash mvnw package -Pnative -DskipTests
 - Интеграционные тесты работают с настоящей БД и реальными HTTP-эндпоинтами; тесты создают уникальные логины и роли и убирают за собой созданные сущности.
 - `audit_log` — append-only (триггеры запрещают `UPDATE`/`DELETE`/`TRUNCATE`), поэтому тесты ищут записи аудита по `target_id` и не пытаются очистить журнал.
 - Часть тестов временно меняет глобальное состояние (например, набор администраторов), поэтому рассчитаны на последовательный запуск (surefire по умолчанию последовательный).
-- Для `@QuarkusTest` включены OpenAPI и Swagger UI (`%test.keymaster.openapi.enabled=true`, `%test.keymaster.swagger-ui.enabled=true`), все 9 алгоритмов подписи и отключены фоновые планировщики ротации и очистки ключей; тесты планировщиков включают отдельные профили.
+- Для `@QuarkusTest` включены OpenAPI и Swagger UI (`%test.keymaster.openapi.enabled=true`, `%test.keymaster.swagger-ui.enabled=true`), все 9 алгоритмов подписи и отключены фоновые планировщики ротации, очистки и перешифрования мастер-ключом; тесты планировщиков включают отдельные профили.
 - `RealGatewayRotationE2ETest` требует Docker и локального образа/доступа к `zeker2908/gatekeeper:latest`; без них тест пропускается, а не падает.
 
 ### Нагрузочные тесты (k6)
@@ -510,6 +513,10 @@ docker compose up -d keymaster
 - `keymaster_signing_rotation_actions_total{action}` — выполненные действия ротации (`CreateSuccessor`, `RepairCurrent`, `PromoteSuccessor`, `EmergencyKey`).
 - `keymaster_signing_key_too_old_total` — тики, на которых активный ключ старше `rotation-period + rotation-tolerance`.
 - `keymaster_signing_rotation_failures_total` — упавшие тики планировщика ротации.
+- `keymaster_master_key_reencrypt_pending` — сколько signing-строк ещё зашифровано не активной версией мастер-ключа.
+- `keymaster_master_key_reencrypted_total` — успешно перешифрованные signing-ключи.
+- `keymaster_master_key_reencrypt_failures_total` — ошибки расшифровки/перешифрования строк.
+- `keymaster_master_key_reencrypt_tick_failures_total` — упавшие тики планировщика перешифрования.
 
 Готовый дашборд Grafana «Keymaster — стенд» лежит в [`monitoring/grafana/dashboards/keymaster.json`](monitoring/grafana/dashboards/keymaster.json) и провижинится автоматически. Логи собираются Alloy из stdout контейнеров и отправляются в Loki; в логах есть `requestId` и `userId`.
 
@@ -523,7 +530,7 @@ docker compose up -d keymaster
 - **Создание пользователей регистратором:** лимиты 30/мин и 2000/день на `X-User-Id`; лимит расходуется до проверки пароля и хэширования. Конфликт логина для регистратора даёт `409 LOGIN_ALREADY_EXISTS` — ограниченная утечка факта существования логина снижается лимитами (см. ADR-023).
 - **Граница доверия:** сервис доверяет заголовкам `x-user-*` и должен быть недоступен в обход гейтвея ([ADR-001](docs/adr/001-stack-and-trust-boundary.md)). В compose порт `keymaster` опубликован только на `127.0.0.1` для отладки.
 - **Bootstrap-админ:** пароль из env (`BOOTSTRAP_ADMIN_PASSWORD`) годится только для тестового стенда; после первого входа смените пароль через `POST /v1/auth/password` ([ADR-012](docs/adr/012-bootstrap-admin.md)).
-- **Мастер-ключ:** `KEYMASTER_MASTER_KEY` — 32 случайных байта в base64; в compose значение обязательно задаётся через `.env`, значение по умолчанию отсутствует.
+- **Мастер-ключ:** `KEYMASTER_MASTER_KEYS` — JSON-кольцо версий, каждый ключ 32 случайных байта в base64; в compose значение обязательно задаётся через `.env`, значение по умолчанию отсутствует. Аварийная ротация — по [ADR-024](docs/adr/024-master-key-rotation.md): трёхфазный rollout, фоновое перешифрование и crypto-shredding отозванных/снятых ключей. Если утекли и бэкап БД, и мастер-ключ, одной ротации недостаточно — нужны аварийная ротация signing-ключей и отзыв сессий/токенов, а старые бэкапы остаются скомпрометированными.
 - **Троттлинг:** in-memory счётчики (Caffeine) на экземпляр; при горизонтальном масштабировании лимиты не суммируются между экземплярами ([ADR-015](docs/adr/015-login-throttling.md)).
 
 ## Документация
@@ -550,6 +557,7 @@ docker compose up -d keymaster
 | [ADR-014](docs/adr/014-access-token.md) | Access-токен: claims, TTL, leeway, подпись |
 | [ADR-015](docs/adr/015-login-throttling.md) | Троттлинг входа: IP, логин и пара (IP, логин), единая нормализация, TTL кэша |
 | [ADR-023](docs/adr/023-role-delegations.md) | Делегации ролей регистраторам, защита админ-путей, лимиты и аудит создания пользователей |
+| [ADR-024](docs/adr/024-master-key-rotation.md) | Аварийная ротация мастер-ключа: JSON-кольцо в env, версия у строки, фоновое перешифрование, crypto-shredding, трёхфазный rollout |
 
 ### Другие материалы
 
@@ -585,7 +593,7 @@ docker compose up -d keymaster
 │   └── util/           # Secrets, EntityTag, ExceptionTranslator и др.
 ├── src/main/resources/
 │   ├── application.properties
-│   └── db/migration/   # Flyway-миграции (V1–V6)
+│   └── db/migration/   # Flyway-миграции (V1–V7)
 ├── src/test/java/      # unit, @QuarkusTest, E2E, тесты конкурентности
 ├── docs/adr/           # архитектурные решения
 ├── loadtest/           # k6-сценарии и их README

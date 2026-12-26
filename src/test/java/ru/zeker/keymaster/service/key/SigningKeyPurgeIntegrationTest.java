@@ -87,17 +87,17 @@ class SigningKeyPurgeIntegrationTest extends SigningKeyIntegrationTestBase {
 
         pool.preparedQuery("""
                         WITH base AS (
-                            SELECT alg, public_key, private_key_enc, nonce, created_at
+                            SELECT alg, public_key, private_key_enc, nonce, master_key_version, created_at
                             FROM keymaster.signing_key
                             WHERE kid = $1
                         )
                         INSERT INTO keymaster.signing_key (
-                            kid, alg, public_key, private_key_enc, nonce,
+                            kid, alg, public_key, private_key_enc, nonce, master_key_version,
                             created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         )
                         SELECT
                             'purge' || lpad(gs::text, 38, '0'),
-                            b.alg, b.public_key, b.private_key_enc, b.nonce, b.created_at,
+                            b.alg, b.public_key, b.private_key_enc, b.nonce, b.master_key_version, b.created_at,
                             (now() - interval '100 days') + (gs * interval '2 hours'),
                             (now() - interval '100 days') + (gs * interval '2 hours'),
                             (now() - interval '100 days') + (gs * interval '2 hours') + interval '1 hour',

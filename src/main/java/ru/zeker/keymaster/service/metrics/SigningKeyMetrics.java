@@ -8,6 +8,7 @@ import jakarta.inject.Inject;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 @ApplicationScoped
@@ -21,8 +22,14 @@ public class SigningKeyMetrics {
     private static final String ROTATION_ACTIONS_COUNTER = "keymaster.signing.rotation.actions";
     private static final String KEY_TOO_OLD_COUNTER = "keymaster.signing.key.too_old";
     private static final String FAILED_TICKS_COUNTER = "keymaster.signing.rotation.failures";
+    private static final String MASTER_KEY_REENCRYPT_PENDING_GAUGE = "keymaster.master_key.reencrypt_pending";
+    private static final String MASTER_KEY_REENCRYPTED_COUNTER = "keymaster.master_key.reencrypted";
+    private static final String MASTER_KEY_REENCRYPT_FAILURES_COUNTER = "keymaster.master_key.reencrypt_failures";
+    private static final String MASTER_KEY_REENCRYPT_TICK_FAILURES_COUNTER =
+            "keymaster.master_key.reencrypt_tick_failures";
 
     private final MeterRegistry registry;
+    private final AtomicLong masterKeyReencryptPending = new AtomicLong();
     private final AtomicReference<Double> activeKeyAgeSeconds = new AtomicReference<>(Double.NaN);
     private final AtomicReference<Double> activeKeyActivatedAtSeconds = new AtomicReference<>(Double.NaN);
     private final AtomicReference<Double> activeKeyRetiresAtSeconds = new AtomicReference<>(Double.NaN);
@@ -46,6 +53,9 @@ public class SigningKeyMetrics {
                 .register(registry);
         Gauge.builder(SECONDS_TO_NEXT_ROTATION_GAUGE, secondsToNextRotation, AtomicReference::get)
                 .description("Seconds until the next signing key becomes active")
+                .register(registry);
+        Gauge.builder(MASTER_KEY_REENCRYPT_PENDING_GAUGE, masterKeyReencryptPending, AtomicLong::get)
+                .description("Signing keys still encrypted with a non-active master key version")
                 .register(registry);
     }
 
@@ -86,6 +96,35 @@ public class SigningKeyMetrics {
     public void tickFailed() {
         Counter.builder(FAILED_TICKS_COUNTER)
                 .description("Failed signing key rotation ticks")
+                .register(registry)
+                .increment();
+    }
+
+    public void reencryptPending(long count) {
+        masterKeyReencryptPending.set(count);
+    }
+
+    public void reencrypted(int count) {
+        if (count > 0) {
+            Counter.builder(MASTER_KEY_REENCRYPTED_COUNTER)
+                    .description("Signing keys re-encrypted under the active master key")
+                    .register(registry)
+                    .increment(count);
+        }
+    }
+
+    public void reencryptFailed(int count) {
+        if (count > 0) {
+            Counter.builder(MASTER_KEY_REENCRYPT_FAILURES_COUNTER)
+                    .description("Signing key re-encryption failures")
+                    .register(registry)
+                    .increment(count);
+        }
+    }
+
+    public void reencryptTickFailed() {
+        Counter.builder(MASTER_KEY_REENCRYPT_TICK_FAILURES_COUNTER)
+                .description("Failed master key re-encryption ticks")
                 .register(registry)
                 .increment();
     }

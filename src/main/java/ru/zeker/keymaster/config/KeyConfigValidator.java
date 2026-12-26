@@ -82,6 +82,22 @@ public class KeyConfigValidator {
             throw new IllegalStateException(
                     "keymaster.keys.purge-initial-delay (" + purgeInitialDelay + ") must not be negative");
         }
+
+        Duration reencryptInterval = requireDuration(
+                keysConfig.masterKeyReencryptInterval(), "keymaster.keys.master-key-reencrypt-interval");
+        if (reencryptInterval.isZero() || reencryptInterval.isNegative()) {
+            throw new IllegalStateException(
+                    "keymaster.keys.master-key-reencrypt-interval (" + reencryptInterval + ") must be positive");
+        }
+
+        Duration reencryptInitialDelay = requireDuration(
+                keysConfig.masterKeyReencryptInitialDelay(),
+                "keymaster.keys.master-key-reencrypt-initial-delay");
+        if (reencryptInitialDelay.isNegative()) {
+            throw new IllegalStateException(
+                    "keymaster.keys.master-key-reencrypt-initial-delay (" + reencryptInitialDelay
+                            + ") must not be negative");
+        }
     }
 
     private static Duration requireDuration(Duration value, String property) {

@@ -14,11 +14,12 @@ class KeysConfigTest {
     KeysConfig config;
 
     @Test
-    void toStringDoesNotExposeMasterKey() {
-        String masterKey = config.masterKey();
-        assertNotNull(masterKey);
+    void toStringDoesNotExposeMasterKeys() {
+        String masterKeys = config.masterKeys();
+        assertNotNull(masterKeys);
 
-        assertDoesNotContainSecrets(config.toString(), masterKey);
+        assertDoesNotContainSecrets(config.toString(), masterKeys,
+                "Ds3ccB4+gFE5OGiunazpLYqO2yzLxbwVIaNlWMmYex4=");
     }
 
     private static void assertDoesNotContainSecrets(String text, String... secrets) {

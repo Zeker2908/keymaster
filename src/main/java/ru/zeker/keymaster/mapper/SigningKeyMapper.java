@@ -19,7 +19,9 @@ public interface SigningKeyMapper {
     @Mapping(target = "publicKey", source = "keyPair.value.publicSpki")
     @Mapping(target = "privateKeyEnc", source = "keyPair.key.ciphertext")
     @Mapping(target = "nonce", source = "keyPair.key.nonce")
+    @Mapping(target = "masterKeyVersion", source = "masterKeyVersion")
     SigningKey toEntity(Map.Entry<EncryptedKey, GeneratedKey> keyPair,
                         KeyTimeline timeline,
-                        Algorithm algorithm);
+                        Algorithm algorithm,
+                        int masterKeyVersion);
 }

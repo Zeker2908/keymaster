@@ -55,7 +55,7 @@ public class SigningKeyCache {
     private SigningKeyData decryptSigningKey(SigningKey key) {
         Algorithm algorithm = key.getAlg();
         String kid = key.getKid();
-        byte[] privateKeyBytes = cipher.decrypt(key.encryptedKey(), kid);
+        byte[] privateKeyBytes = cipher.decrypt(key.encryptedKey(), kid, key.getMasterKeyVersion());
 
         try {
             return new SigningKeyData(

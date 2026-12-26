@@ -1,0 +1,261 @@
+package ru.zeker.keymaster.service.key;
+
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.mutiny.sqlclient.Tuple;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.Test;
+import ru.zeker.keymaster.SigningKeyIntegrationTestBase;
+import ru.zeker.keymaster.SigningKeyTestStore.StoredKey;
+import ru.zeker.keymaster.domain.Algorithm;
+import ru.zeker.keymaster.domain.key.EncryptedKey;
+import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
+import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
+import ru.zeker.keymaster.exception.KeyDecryptionException;
+import ru.zeker.keymaster.util.Secrets;
+
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@QuarkusTest
+@TestProfile(MasterKeyReencryptionIntegrationTest.Profile.class)
+class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase {
+
+    static final String KEY_1 = "Ds3ccB4+gFE5OGiunazpLYqO2yzLxbwVIaNlWMmYex4=";
+    static final String KEY_2 = Base64.getEncoder().encodeToString(filled((byte) 0x33));
+    static final String RING_1 = "{\"active_version\":1,\"keys\":{\"1\":\"" + KEY_1 + "\"}}";
+    static final String RING_12 = "{\"active_version\":2,\"keys\":{\"1\":\"" + KEY_1
+            + "\",\"2\":\"" + KEY_2 + "\"}}";
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    @Inject
+    KeyCipher cipher;
+
+    @Test
+    void newKeysAreEncryptedWithActiveMasterKeyVersion() throws Throwable {
+        String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
+
+        StoredKey stored = loadStoredKey(kid);
+
+        assertEquals(2, stored.masterKeyVersion());
+        byte[] plaintext = cipher.decrypt(
+                new EncryptedKey(stored.privateKeyEnc(), stored.nonce()), kid, 2);
+        try {
+            assertTrue(plaintext.length > 0);
+        } finally {
+            Secrets.wipe(plaintext);
+        }
+    }
+
+    @Test
+    void reencryptsStaleKeysWithActiveKeyAndAudits() throws Throwable {
+        Instant now = Instant.now();
+        String kid = createActiveKey(now.minus(Duration.ofDays(1)));
+        byte[] plaintext = downgradeToVersionOne(kid);
+        StoredKey before = loadStoredKey(kid);
+
+        MasterKeyReencryptionResult result = run(() -> keys.reencryptStaleKeys());
+
+        assertEquals(1, result.reencrypted());
+        assertEquals(0, result.failed());
+        assertEquals(0L, result.remaining());
+
+        StoredKey after = loadStoredKey(kid);
+        assertEquals(2, after.masterKeyVersion());
+        assertNotEquals(Base64.getEncoder().encodeToString(before.privateKeyEnc()),
+                Base64.getEncoder().encodeToString(after.privateKeyEnc()));
+        assertNotEquals(Base64.getEncoder().encodeToString(before.nonce()),
+                Base64.getEncoder().encodeToString(after.nonce()));
+
+        byte[] decrypted = cipher.decrypt(new EncryptedKey(after.privateKeyEnc(), after.nonce()), kid, 2);
+        try {
+            assertArrayEquals(plaintext, decrypted);
+        } finally {
+            Secrets.wipe(plaintext);
+            Secrets.wipe(decrypted);
+        }
+
+        assertEquals(1L, auditCount("key.reencrypted", kid));
+        String details = auditDetails("key.reencrypted", kid);
+        assertNotNull(details);
+        String normalized = details.replaceAll("\\s+", "");
+        assertTrue(normalized.contains("\"old_master_key_version\":1"),
+                () -> "unexpected audit details: " + details);
+        assertTrue(normalized.contains("\"new_master_key_version\":2"),
+                () -> "unexpected audit details: " + details);
+        assertFalse(details.toLowerCase().contains("private"));
+        assertFalse(details.toLowerCase().contains("nonce"));
+
+        MasterKeyReencryptionResult second = run(() -> keys.reencryptStaleKeys());
+        assertEquals(0, second.reencrypted());
+        assertEquals(0, second.failed());
+        assertEquals(0L, second.remaining());
+        assertEquals(1L, auditCount("key.reencrypted", kid));
+
+        var cached = run(() -> cache.get(new SigningKeyMetadata(kid, Algorithm.RS256)));
+        assertEquals(kid, cached.kid());
+        assertEquals(Algorithm.RS256, cached.algorithm());
+    }
+
+    @Test
+    void leavesRowsWithUnavailableVersionUntouchedAndReportsRemaining() throws Throwable {
+        String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
+        updateMasterKeyVersion(kid, 99);
+
+        MasterKeyReencryptionResult result = run(() -> keys.reencryptStaleKeys());
+
+        assertEquals(0, result.reencrypted());
+        assertEquals(0, result.failed());
+        assertEquals(1L, result.remaining());
+        assertEquals(99, loadStoredKey(kid).masterKeyVersion());
+        assertEquals(0L, auditCount("key.reencrypted", kid));
+    }
+
+    @Test
+    void failedDecryptionLeavesRowUntouchedAndCountsFailure() throws Throwable {
+        String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
+        pool.preparedQuery("""
+                        UPDATE keymaster.signing_key
+                        SET private_key_enc = $1,
+                            nonce = $2,
+                            master_key_version = 1
+                        WHERE kid = $3
+                        """)
+                .execute(Tuple.of(
+                        Buffer.buffer(new byte[]{1, 2, 3}),
+                        Buffer.buffer(new byte[12]),
+                        kid))
+                .await().atMost(TIMEOUT);
+
+        MasterKeyReencryptionResult result = run(() -> keys.reencryptStaleKeys());
+
+        assertEquals(0, result.reencrypted());
+        assertEquals(1, result.failed());
+        assertEquals(1L, result.remaining());
+        StoredKey after = loadStoredKey(kid);
+        assertEquals(1, after.masterKeyVersion());
+        assertArrayEquals(new byte[]{1, 2, 3}, after.privateKeyEnc());
+        assertArrayEquals(new byte[12], after.nonce());
+    }
+
+    @Test
+    void shredsTerminalPrivateKeysInsteadOfReencryptingThem() throws Throwable {
+        String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
+        downgradeToVersionOne(kid);
+        updateTimestamps(kid,
+                Instant.now().minus(Duration.ofDays(2)),
+                Instant.now().minus(Duration.ofDays(1)),
+                Instant.now().minus(Duration.ofHours(1)),
+                null,
+                null);
+
+        MasterKeyReencryptionResult result = run(() -> keys.reencryptStaleKeys());
+
+        assertEquals(0, result.reencrypted());
+        assertEquals(0, result.failed());
+        assertEquals(0L, result.remaining());
+        StoredKey after = loadStoredKey(kid);
+        assertEquals(1, after.masterKeyVersion());
+        assertNull(after.privateKeyEnc());
+        assertNull(after.nonce());
+        assertEquals(0L, auditCount("key.reencrypted", kid));
+    }
+
+    @Test
+    void startupCoverageCheckIgnoresTerminalKeysAwaitingShredding() throws Throwable {
+        String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
+        updateMasterKeyVersion(kid, 99);
+        updateTimestamps(kid,
+                Instant.now().minus(Duration.ofDays(2)),
+                Instant.now().minus(Duration.ofDays(1)),
+                Instant.now().minus(Duration.ofHours(1)),
+                null,
+                null);
+
+        runVoid(() -> keys.verifyMasterKeyCoverage());
+
+        MasterKeyReencryptionResult result = run(() -> keys.reencryptStaleKeys());
+        assertEquals(0, result.reencrypted());
+        assertEquals(0L, result.remaining());
+        assertNull(loadStoredKey(kid).privateKeyEnc());
+    }
+
+    @Test
+    void startupCoverageCheckRejectsUnavailableMasterKeyVersion() throws Throwable {
+        String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
+        updateMasterKeyVersion(kid, 99);
+
+        Throwable failure = runFailure(() -> keys.verifyMasterKeyCoverage());
+        IllegalStateException cause = findCause(failure, IllegalStateException.class);
+
+        assertNotNull(cause);
+        assertTrue(cause.getMessage().contains("master_key_version 99 unavailable"),
+                () -> "unexpected message: " + cause.getMessage());
+    }
+
+    private byte[] downgradeToVersionOne(String kid) throws Throwable {
+        StoredKey stored = loadStoredKey(kid);
+        byte[] plaintext = cipher.decrypt(
+                new EncryptedKey(stored.privateKeyEnc(), stored.nonce()),
+                kid,
+                stored.masterKeyVersion());
+
+        KeyCipher oldCipher = new KeyCipher(MasterKeyRing.parse(RING_1), RANDOM);
+        EncryptedKey oldEncrypted = oldCipher.encrypt(plaintext, kid);
+
+        pool.preparedQuery("""
+                        UPDATE keymaster.signing_key
+                        SET private_key_enc = $1,
+                            nonce = $2,
+                            master_key_version = 1
+                        WHERE kid = $3
+                        """)
+                .execute(Tuple.of(
+                        Buffer.buffer(oldEncrypted.ciphertext()),
+                        Buffer.buffer(oldEncrypted.nonce()),
+                        kid))
+                .await().atMost(TIMEOUT);
+        return plaintext;
+    }
+
+    private void updateMasterKeyVersion(String kid, int version) {
+        pool.preparedQuery("""
+                        UPDATE keymaster.signing_key
+                        SET master_key_version = $2
+                        WHERE kid = $1
+                        """)
+                .execute(Tuple.of(kid, version))
+                .await().atMost(TIMEOUT);
+    }
+
+    private static byte[] filled(byte value) {
+        byte[] bytes = new byte[32];
+        java.util.Arrays.fill(bytes, value);
+        return bytes;
+    }
+
+    public static class Profile implements QuarkusTestProfile {
+
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            return Map.of(
+                    "keymaster.keys.master-keys", RING_12,
+                    "keymaster.bootstrap.signing-key.enabled", "false"
+            );
+        }
+    }
+}

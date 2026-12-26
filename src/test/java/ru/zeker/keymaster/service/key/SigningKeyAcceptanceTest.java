@@ -96,7 +96,8 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
         assertFalse(startsWithPkcs8Prefix(encryptedPrivateKey),
                 "private key must be stored encrypted, not as PKCS#8 DER");
 
-        byte[] privateKeyBytes = cipher.decrypt(new EncryptedKey(encryptedPrivateKey, nonce), kid);
+        byte[] privateKeyBytes = cipher.decrypt(new EncryptedKey(encryptedPrivateKey, nonce), kid,
+                row.getInteger("master_key_version"));
         assertTrue(startsWithPkcs8Prefix(privateKeyBytes),
                 "decrypted private key must be PKCS#8 DER");
 
@@ -243,6 +244,7 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
                 .publicKey(new byte[]{1, 2, 3})
                 .privateKeyEnc(new byte[]{4, 5, 6})
                 .nonce(new byte[12])
+                .masterKeyVersion(1)
                 .timeline(timeline)
                 .build();
 
@@ -263,24 +265,24 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
     void privateKeyAndMasterKeyDoNotLeakIntoToStringOrLogs() throws Throwable {
         ensureInitialKey();
 
-        String masterKey = config.masterKey();
+        String masterKeys = config.masterKeys();
         Row row = firstKeyRow();
         String kid = row.getString("kid");
         byte[] privateKeyBytes = cipher.decrypt(new EncryptedKey(
                 row.getBuffer("private_key_enc").getBytes(),
-                row.getBuffer("nonce").getBytes()), kid);
+                row.getBuffer("nonce").getBytes()), kid, row.getInteger("master_key_version"));
 
         SigningKey key = run(() -> Panache.withSession(() -> repository.findById(kid)));
         assertNotNull(key);
 
         assertSafe(key.toString(),
-                masterKey,
+                masterKeys,
                 base64(privateKeyBytes),
                 hex(privateKeyBytes),
                 base64(row.getBuffer("private_key_enc").getBytes()),
                 base64(row.getBuffer("nonce").getBytes()));
 
-        assertSafe(cipher.toString(), masterKey);
+        assertSafe(cipher.toString(), masterKeys);
 
         CapturingHandler logs = new CapturingHandler();
         Logger root = Logger.getLogger("");
@@ -292,10 +294,11 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
             Row created = keyRow(createdKid);
             byte[] createdPrivateKey = cipher.decrypt(new EncryptedKey(
                     created.getBuffer("private_key_enc").getBytes(),
-                    created.getBuffer("nonce").getBytes()), createdKid);
+                    created.getBuffer("nonce").getBytes()), createdKid,
+                    created.getInteger("master_key_version"));
 
             assertSafe(logs.text(),
-                    masterKey,
+                    masterKeys,
                     base64(createdPrivateKey),
                     hex(createdPrivateKey),
                     base64(created.getBuffer("private_key_enc").getBytes()),
@@ -330,7 +333,7 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
 
     private Row keyRow(String kid) {
         return pool.preparedQuery("""
-                        SELECT kid, public_key, private_key_enc, nonce
+                        SELECT kid, public_key, private_key_enc, nonce, master_key_version
                         FROM keymaster.signing_key
                         WHERE kid = $1
                         """)
@@ -341,7 +344,7 @@ class SigningKeyAcceptanceTest extends IntegrationTestBase {
 
     private Row firstKeyRow() {
         return pool.query("""
-                        SELECT kid, public_key, private_key_enc, nonce
+                        SELECT kid, public_key, private_key_enc, nonce, master_key_version
                         FROM keymaster.signing_key
                         ORDER BY created_at
                         LIMIT 1

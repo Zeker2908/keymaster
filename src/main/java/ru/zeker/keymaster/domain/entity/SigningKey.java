@@ -17,6 +17,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import ru.zeker.keymaster.domain.Algorithm;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.domain.key.KeyTimeline;
+import ru.zeker.keymaster.exception.KeyDecryptionException;
 
 import java.time.Instant;
 
@@ -44,13 +45,16 @@ public class SigningKey extends AbstractEntity {
 
     @ToString.Exclude
     @Getter(AccessLevel.NONE)
-    @Column(name = "private_key_enc", nullable = false)
+    @Column(name = "private_key_enc")
     private byte[] privateKeyEnc;
 
     @ToString.Exclude
     @Getter(AccessLevel.NONE)
-    @Column(nullable = false)
+    @Column
     private byte[] nonce;
+
+    @Column(name = "master_key_version", nullable = false)
+    private int masterKeyVersion;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -60,7 +64,23 @@ public class SigningKey extends AbstractEntity {
     private KeyTimeline timeline;
 
     public EncryptedKey encryptedKey() {
+        if (privateKeyEnc == null || nonce == null) {
+            throw new KeyDecryptionException("Private key material is not available");
+        }
         return new EncryptedKey(privateKeyEnc.clone(), nonce.clone());
+    }
+
+    public boolean hasPrivateKey() {
+        return privateKeyEnc != null && nonce != null;
+    }
+
+    public void reencrypt(EncryptedKey encryptedKey, int masterKeyVersion) {
+        if (masterKeyVersion <= 0) {
+            throw new IllegalArgumentException("masterKeyVersion must be positive");
+        }
+        this.privateKeyEnc = encryptedKey.ciphertext();
+        this.nonce = encryptedKey.nonce();
+        this.masterKeyVersion = masterKeyVersion;
     }
 
     @Override

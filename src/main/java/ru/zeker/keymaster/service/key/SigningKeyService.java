@@ -17,11 +17,13 @@ import ru.zeker.keymaster.domain.key.KeyHeader;
 import ru.zeker.keymaster.domain.key.KeyLifecycle;
 import ru.zeker.keymaster.domain.key.KeyState;
 import ru.zeker.keymaster.domain.key.KeyTimeline;
+import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
 import ru.zeker.keymaster.domain.key.RotationPlanner;
 import ru.zeker.keymaster.domain.key.SigningKeyInfo;
 import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 import ru.zeker.keymaster.domain.key.SigningKeyView;
 import ru.zeker.keymaster.exception.ErrorCode;
+import ru.zeker.keymaster.exception.KeyDecryptionException;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.mapper.SigningKeyMapper;
 import ru.zeker.keymaster.repository.SigningKeyRepository;
@@ -36,7 +38,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @ApplicationScoped
@@ -46,6 +50,8 @@ public class SigningKeyService {
     private static final int MAX_PLAN_ATTEMPTS = 3;
     private static final int PURGE_BATCH_SIZE = 100;
     private static final int MAX_PURGE_BATCHES = 10;
+    private static final int REENCRYPT_BATCH_SIZE = 50;
+    private static final int MAX_REENCRYPT_BATCHES = 20;
 
     private final SigningKeyRepository signingKeys;
     private final AuditService audits;
@@ -112,6 +118,125 @@ public class SigningKeyService {
                     }
                     return purgeExpired(cutoff, total, batches + 1);
                 });
+    }
+
+    private Uni<ReencryptTotals> reencryptBatches(
+            int activeVersion,
+            Set<Integer> oldVersions,
+            Instant now,
+            ReencryptTotals totals,
+            int batches
+    ) {
+        if (oldVersions.isEmpty() || batches >= MAX_REENCRYPT_BATCHES) {
+            return Uni.createFrom().item(totals);
+        }
+
+        return Panache.withTransaction(() ->
+                        signingKeys.lockStaleMasterKeyBatch(
+                                        activeVersion, oldVersions, now, REENCRYPT_BATCH_SIZE)
+                                .chain(rows -> reencryptRows(rows, activeVersion)))
+                .chain(batch -> {
+                    ReencryptTotals updated = totals.plus(batch);
+                    if (batch.processed() < REENCRYPT_BATCH_SIZE) {
+                        return Uni.createFrom().item(updated);
+                    }
+                    return reencryptBatches(activeVersion, oldVersions, now, updated, batches + 1);
+                });
+    }
+
+    private Uni<Integer> shredBatches(Instant now, int total, int batches) {
+        if (batches >= MAX_REENCRYPT_BATCHES) {
+            return Uni.createFrom().item(total);
+        }
+
+        return Panache.withTransaction(
+                        () -> signingKeys.shredTerminalPrivateKeys(now, REENCRYPT_BATCH_SIZE))
+                .chain(shredded -> {
+                    int count = total + shredded;
+                    if (shredded < REENCRYPT_BATCH_SIZE) {
+                        return Uni.createFrom().item(count);
+                    }
+                    return shredBatches(now, count, batches + 1);
+                });
+    }
+
+    private Uni<ReencryptBatch> reencryptRows(List<SigningKey> rows, int activeVersion) {
+        Uni<ReencryptBatch> result = Uni.createFrom()
+                .item(new ReencryptBatch(rows.size(), 0, 0));
+
+        for (SigningKey key : rows) {
+            result = result.chain(acc -> reencryptRow(key, activeVersion)
+                    .map(reencrypted -> new ReencryptBatch(
+                            acc.processed(),
+                            acc.reencrypted() + (reencrypted ? 1 : 0),
+                            acc.failed() + (reencrypted ? 0 : 1))));
+        }
+
+        return result;
+    }
+
+    private Uni<Boolean> reencryptRow(SigningKey key, int activeVersion) {
+        int oldVersion = key.getMasterKeyVersion();
+        byte[] plaintext;
+        try {
+            plaintext = cipher.decrypt(key.encryptedKey(), key.getKid(), oldVersion);
+        } catch (KeyDecryptionException e) {
+            log.error("Failed to re-encrypt signing key {}: master key version {} is unavailable or invalid",
+                    key.getKid(), oldVersion);
+            return Uni.createFrom().item(false);
+        }
+
+        try {
+            EncryptedKey encrypted = cipher.encrypt(plaintext, key.getKid());
+            key.reencrypt(encrypted, activeVersion);
+            return audits.recordKey(
+                            Actor.SCHEDULER,
+                            AuditAction.KEY_REENCRYPTED,
+                            key.getKid(),
+                            AuditDetails.keyReencrypted(key.getKid(), oldVersion, activeVersion))
+                    .replaceWith(true);
+        } finally {
+            Secrets.wipe(plaintext);
+        }
+    }
+
+    public Uni<Void> verifyMasterKeyCoverage() {
+        Instant now = clock.instant();
+        return Panache.withSession(
+                        () -> signingKeys.findUnsupportedMasterKeyVersions(cipher.versions(), now))
+                .map(unsupported -> {
+                    if (!unsupported.isEmpty()) {
+                        String missing = unsupported.stream()
+                                .map(version -> "master_key_version " + version + " unavailable")
+                                .collect(Collectors.joining(", "));
+                        throw new IllegalStateException(
+                                "Signing key rows require missing master key versions: " + missing);
+                    }
+                    return unsupported;
+                })
+                .replaceWithVoid();
+    }
+
+    public Uni<MasterKeyReencryptionResult> reencryptStaleKeys() {
+        int activeVersion = cipher.activeVersion();
+        Set<Integer> oldVersions = cipher.versions().stream()
+                .filter(version -> version != activeVersion)
+                .collect(Collectors.toUnmodifiableSet());
+        Instant now = clock.instant();
+
+        return shredBatches(now, 0, 0)
+                .invoke(shredded -> {
+                    if (shredded > 0) {
+                        log.info("Crypto-shredded private key material of {} terminal signing keys",
+                                shredded);
+                    }
+                })
+                .chain(_ -> reencryptBatches(
+                        activeVersion, oldVersions, now, new ReencryptTotals(0, 0), 0))
+                .chain(totals -> Panache.withSession(
+                                () -> signingKeys.countStaleMasterKeyRows(activeVersion, now))
+                        .map(remaining -> new MasterKeyReencryptionResult(
+                                totals.reencrypted(), totals.failed(), remaining)));
     }
 
     public Uni<List<KeyHeader>> listPublished(Instant now) {
@@ -731,7 +856,8 @@ public class SigningKeyService {
     }
 
     private Uni<SigningKey> persistPrepared(Actor actor, PreparedKey prepared, KeyTimeline timeline) {
-        SigningKey key = mapper.toEntity(prepared.pair(), timeline, prepared.algorithm());
+        SigningKey key = mapper.toEntity(
+                prepared.pair(), timeline, prepared.algorithm(), cipher.activeVersion());
         return persistKey(actor, key);
     }
 
@@ -786,7 +912,7 @@ public class SigningKeyService {
         return generator.generate(algorithm)
                 .invoke(key -> log.debug("Signing key pair generated, kid={}", key.kid()))
                 .map(this::encryptKeyPair)
-                .map(pair -> mapper.toEntity(pair, timeline, algorithm))
+                .map(pair -> mapper.toEntity(pair, timeline, algorithm, cipher.activeVersion()))
                 .chain(key -> Panache.withTransaction(() -> persistKey(actor, key)))
                 .replaceWithVoid()
                 .onFailure().transform(ExceptionTranslator::translate)
@@ -859,6 +985,18 @@ public class SigningKeyService {
     }
 
     private record PreparedKey(Algorithm algorithm, Map.Entry<EncryptedKey, GeneratedKey> pair) {
+    }
+
+    private record ReencryptBatch(int processed, int reencrypted, int failed) {
+    }
+
+    private record ReencryptTotals(int reencrypted, int failed) {
+
+        ReencryptTotals plus(ReencryptBatch batch) {
+            return new ReencryptTotals(
+                    reencrypted + batch.reencrypted(),
+                    failed + batch.failed());
+        }
     }
 
     private record PreparedRotation(PreparedKey key) {

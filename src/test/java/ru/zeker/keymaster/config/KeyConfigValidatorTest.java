@@ -132,6 +132,8 @@ class KeyConfigValidatorTest {
         when(config.retention()).thenReturn(Duration.ofDays(30));
         when(config.purgeInterval()).thenReturn(Duration.ofHours(1));
         when(config.purgeInitialDelay()).thenReturn(Duration.ofMinutes(1));
+        when(config.masterKeyReencryptInterval()).thenReturn(Duration.ofMinutes(1));
+        when(config.masterKeyReencryptInitialDelay()).thenReturn(Duration.ofSeconds(30));
         return config;
     }
 }

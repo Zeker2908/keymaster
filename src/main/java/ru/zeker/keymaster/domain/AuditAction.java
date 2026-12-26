@@ -24,6 +24,7 @@ public enum AuditAction {
     KEY_RESCHEDULED("key.rescheduled"),
     KEY_REVOKED("key.revoked"),
     KEY_PROMOTED("key.promoted"),
+    KEY_REENCRYPTED("key.reencrypted"),
     CREDENTIALS_CHANGED_AT("credentials.changed_at");
 
     private final String code;

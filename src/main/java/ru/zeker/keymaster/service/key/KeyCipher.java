@@ -1,7 +1,6 @@
 package ru.zeker.keymaster.service.key;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import ru.zeker.keymaster.config.KeysConfig;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.exception.KeyDecryptionException;
 
@@ -11,47 +10,69 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.Objects;
+import java.util.Set;
 
 @ApplicationScoped
 public final class KeyCipher {
 
     private static final String ALGORITHM = "AES/GCM/NoPadding";
-    private static final String KEY_ALGORITHM = "AES";
 
-    private static final int KEY_SIZE = 32;
     private static final int NONCE_SIZE = 12;
     private static final int TAG_SIZE = 128;
 
-    private final byte[] masterKey;
+    private final MasterKeyRing keyRing;
     private final SecureRandom secureRandom;
 
-    public KeyCipher(KeysConfig config, SecureRandom secureRandom) {
+    public KeyCipher(MasterKeyRing keyRing, SecureRandom secureRandom) {
+        this.keyRing = Objects.requireNonNull(keyRing, "keyRing");
         this.secureRandom = secureRandom;
+    }
 
-        try {
-            this.masterKey = Base64.getDecoder().decode(config.masterKey());
-        } catch (IllegalArgumentException e) {
-            throw new IllegalStateException("Master key must be valid Base64");
-        }
+    public int activeVersion() {
+        return keyRing.activeVersion();
+    }
 
-        if (this.masterKey.length != KEY_SIZE) {
-            throw new IllegalStateException("Master key must be 32 bytes");
-        }
+    public Set<Integer> versions() {
+        return keyRing.versions();
+    }
+
+    public boolean hasVersion(int version) {
+        return keyRing.hasVersion(version);
     }
 
     public EncryptedKey encrypt(byte[] plaintext, String kid) {
         Objects.requireNonNull(plaintext, "plaintext");
         Objects.requireNonNull(kid, "kid");
 
+        int version = keyRing.activeVersion();
+        SecretKeySpec key = keyRing.key(version);
+        if (key == null) {
+            throw new IllegalStateException("Active master key version is not configured");
+        }
+
+        return encrypt(plaintext, kid, key);
+    }
+
+    public byte[] decrypt(EncryptedKey encryptedKey, String kid, int masterKeyVersion) {
+        Objects.requireNonNull(encryptedKey, "encryptedKey");
+        Objects.requireNonNull(kid, "kid");
+
+        SecretKeySpec key = keyRing.key(masterKeyVersion);
+        if (key == null) {
+            throw new KeyDecryptionException(
+                    "Master key version " + masterKeyVersion + " is not configured");
+        }
+
+        return decrypt(encryptedKey, kid, key);
+    }
+
+    private EncryptedKey encrypt(byte[] plaintext, String kid, SecretKeySpec key) {
         byte[] nonce = new byte[NONCE_SIZE];
         secureRandom.nextBytes(nonce);
 
         try {
             Cipher cipher = Cipher.getInstance(ALGORITHM);
-
-            SecretKeySpec key = new SecretKeySpec(masterKey, KEY_ALGORITHM);
             GCMParameterSpec parameters = new GCMParameterSpec(TAG_SIZE, nonce);
 
             cipher.init(Cipher.ENCRYPT_MODE, key, parameters);
@@ -65,12 +86,8 @@ public final class KeyCipher {
         }
     }
 
-    public byte[] decrypt(EncryptedKey encryptedKey, String kid) {
-        Objects.requireNonNull(encryptedKey, "encryptedKey");
-        Objects.requireNonNull(kid, "kid");
-
+    private byte[] decrypt(EncryptedKey encryptedKey, String kid, SecretKeySpec key) {
         try {
-
             byte[] nonce = encryptedKey.nonce();
 
             if (nonce.length != NONCE_SIZE) {
@@ -78,8 +95,6 @@ public final class KeyCipher {
             }
 
             Cipher cipher = Cipher.getInstance(ALGORITHM);
-
-            SecretKeySpec key = new SecretKeySpec(masterKey, KEY_ALGORITHM);
             GCMParameterSpec parameters = new GCMParameterSpec(TAG_SIZE, nonce);
 
             cipher.init(Cipher.DECRYPT_MODE, key, parameters);

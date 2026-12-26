@@ -1,7 +1,6 @@
 package ru.zeker.keymaster.service.key;
 
 import org.junit.jupiter.api.Test;
-import ru.zeker.keymaster.config.KeysConfig;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.domain.key.GeneratedKey;
 import ru.zeker.keymaster.exception.KeyDecryptionException;
@@ -22,9 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class KeyCipherTest {
 
@@ -38,28 +34,52 @@ class KeyCipherTest {
 
     @Test
     void encryptAndDecryptRoundTrip() {
-        KeyCipher cipher = cipher(MASTER_KEY);
+        KeyCipher cipher = cipher(ring(1, 1, MASTER_KEY));
         byte[] plaintext = "private-key-material".getBytes(StandardCharsets.UTF_8);
 
         EncryptedKey encrypted = cipher.encrypt(plaintext, KID);
 
-        assertArrayEquals(plaintext, cipher.decrypt(encrypted, KID));
+        assertArrayEquals(plaintext, cipher.decrypt(encrypted, KID, 1));
     }
 
     @Test
     void decryptWithForeignMasterKeyFails() {
-        KeyCipher encryptingCipher = cipher(MASTER_KEY);
-        KeyCipher foreignCipher = cipher(OTHER_MASTER_KEY);
+        KeyCipher encryptingCipher = cipher(ring(1, 1, MASTER_KEY));
+        KeyCipher foreignCipher = cipher(ring(1, 1, OTHER_MASTER_KEY));
 
         EncryptedKey encrypted = encryptingCipher.encrypt(plaintext(), KID);
 
         assertThrows(KeyDecryptionException.class,
-                () -> foreignCipher.decrypt(encrypted, KID));
+                () -> foreignCipher.decrypt(encrypted, KID, 1));
+    }
+
+    @Test
+    void decryptsOldVersionWithPreviousKeyAndEncryptsWithActiveKey() {
+        KeyCipher oldCipher = cipher(ring(1, 1, MASTER_KEY));
+        KeyCipher rotatingCipher = cipher(ring(2, 1, MASTER_KEY, OTHER_MASTER_KEY));
+
+        byte[] plaintext = plaintext();
+        EncryptedKey oldEncrypted = oldCipher.encrypt(plaintext, KID);
+        EncryptedKey newEncrypted = rotatingCipher.encrypt(plaintext, KID);
+
+        assertArrayEquals(plaintext, rotatingCipher.decrypt(oldEncrypted, KID, 1));
+        assertArrayEquals(plaintext, rotatingCipher.decrypt(newEncrypted, KID, 2));
+        assertThrows(KeyDecryptionException.class,
+                () -> rotatingCipher.decrypt(newEncrypted, KID, 1),
+                "ciphertext of the active version must not decrypt with the old key");
+
+        KeyCipher oldOnlyCipher = cipher(ring(1, 1, MASTER_KEY));
+        assertThrows(KeyDecryptionException.class,
+                () -> oldOnlyCipher.decrypt(newEncrypted, KID, 2),
+                "missing master key version must fail closed");
+        assertThrows(KeyDecryptionException.class,
+                () -> rotatingCipher.decrypt(oldEncrypted, KID, 99),
+                "unknown master key version must fail closed");
     }
 
     @Test
     void decryptWithModifiedCiphertextFails() {
-        KeyCipher cipher = cipher(MASTER_KEY);
+        KeyCipher cipher = cipher(ring(1, 1, MASTER_KEY));
         EncryptedKey encrypted = cipher.encrypt(plaintext(), KID);
 
         byte[] modifiedCiphertext = encrypted.ciphertext();
@@ -69,12 +89,12 @@ class KeyCipherTest {
                 encrypted.nonce()
         );
 
-        assertThrows(KeyDecryptionException.class, () -> cipher.decrypt(tampered, KID));
+        assertThrows(KeyDecryptionException.class, () -> cipher.decrypt(tampered, KID, 1));
     }
 
     @Test
     void decryptWithModifiedNonceFails() {
-        KeyCipher cipher = cipher(MASTER_KEY);
+        KeyCipher cipher = cipher(ring(1, 1, MASTER_KEY));
         EncryptedKey encrypted = cipher.encrypt(plaintext(), KID);
 
         byte[] modifiedNonce = encrypted.nonce();
@@ -84,21 +104,21 @@ class KeyCipherTest {
                 modifiedNonce
         );
 
-        assertThrows(KeyDecryptionException.class, () -> cipher.decrypt(tampered, KID));
+        assertThrows(KeyDecryptionException.class, () -> cipher.decrypt(tampered, KID, 1));
     }
 
     @Test
     void decryptWithSubstitutedKidFails() {
-        KeyCipher cipher = cipher(MASTER_KEY);
+        KeyCipher cipher = cipher(ring(1, 1, MASTER_KEY));
         EncryptedKey encrypted = cipher.encrypt(plaintext(), KID);
 
         assertThrows(KeyDecryptionException.class,
-                () -> cipher.decrypt(encrypted, "another-kid"));
+                () -> cipher.decrypt(encrypted, "another-kid", 1));
     }
 
     @Test
     void tenThousandEncryptionsNeverRepeatNonce() {
-        KeyCipher cipher = cipher(MASTER_KEY);
+        KeyCipher cipher = cipher(ring(1, 1, MASTER_KEY));
         byte[] plaintext = plaintext();
         int encryptions = 10_000;
 
@@ -114,23 +134,15 @@ class KeyCipherTest {
     }
 
     @Test
-    void invalidMasterKeyFailsConstruction() {
-        assertThrows(IllegalStateException.class, () -> cipher("not base64"));
-        assertThrows(IllegalStateException.class, () -> cipher(""));
-        assertThrows(IllegalStateException.class, () -> cipher(base64(new byte[MASTER_KEY_SIZE - 1])));
-        assertThrows(IllegalStateException.class, () -> cipher(base64(new byte[MASTER_KEY_SIZE + 1])));
-    }
-
-    @Test
     void secretsDoNotLeakIntoToStringExceptionsOrLogs() {
-        KeyCipher cipher = cipher(MASTER_KEY);
+        KeyCipher cipher = cipher(ring(2, 1, MASTER_KEY, OTHER_MASTER_KEY));
         byte[] plaintext = plaintext();
         EncryptedKey encrypted = cipher.encrypt(plaintext, KID);
 
         String ciphertextBase64 = Base64.getEncoder().encodeToString(encrypted.ciphertext());
         String nonceBase64 = Base64.getEncoder().encodeToString(encrypted.nonce());
 
-        assertSafe(encrypted.toString(), MASTER_KEY, ciphertextBase64, nonceBase64);
+        assertSafe(encrypted.toString(), MASTER_KEY, OTHER_MASTER_KEY, ciphertextBase64, nonceBase64);
 
         GeneratedKey generatedKey = new GeneratedKey(
                 KID,
@@ -139,6 +151,7 @@ class KeyCipherTest {
         );
         assertSafe(generatedKey.toString(),
                 MASTER_KEY,
+                OTHER_MASTER_KEY,
                 Base64.getEncoder().encodeToString(plaintext),
                 hex(plaintext));
 
@@ -146,8 +159,9 @@ class KeyCipherTest {
         CapturingHandler logs = new CapturingHandler();
         rootLogger.addHandler(logs);
         try {
+            KeyCipher foreignCipher = cipher(ring(1, 1, OTHER_MASTER_KEY));
             KeyDecryptionException exception = assertThrows(KeyDecryptionException.class,
-                    () -> cipher(OTHER_MASTER_KEY).decrypt(encrypted, KID));
+                    () -> foreignCipher.decrypt(encrypted, KID, 2));
 
             assertSafe(throwableText(exception),
                     MASTER_KEY,
@@ -169,10 +183,20 @@ class KeyCipherTest {
                 hex(plaintext));
     }
 
-    private static KeyCipher cipher(String masterKey) {
-        KeysConfig config = mock(KeysConfig.class, RETURNS_DEEP_STUBS);
-        when(config.masterKey()).thenReturn(masterKey);
-        return new KeyCipher(config, RANDOM);
+    private static KeyCipher cipher(String ringJson) {
+        return new KeyCipher(MasterKeyRing.parse(ringJson), RANDOM);
+    }
+
+    private static String ring(int activeVersion, int version, String... keys) {
+        StringBuilder keysJson = new StringBuilder("{");
+        for (int i = 0; i < keys.length; i++) {
+            if (i > 0) {
+                keysJson.append(',');
+            }
+            keysJson.append('"').append(version + i).append("\":\"").append(keys[i]).append('"');
+        }
+        keysJson.append('}');
+        return "{\"active_version\":" + activeVersion + ",\"keys\":" + keysJson + "}";
     }
 
     private static byte[] plaintext() {

@@ -88,6 +88,18 @@ public final class AuditDetails {
         return keyDetails(kid, algorithm, timeline);
     }
 
+    public static Map<String, Object> keyReencrypted(
+            String kid,
+            int oldMasterKeyVersion,
+            int newMasterKeyVersion
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("kid", kid);
+        details.put("old_master_key_version", oldMasterKeyVersion);
+        details.put("new_master_key_version", newMasterKeyVersion);
+        return details;
+    }
+
     public static Map<String, Object> keyRescheduled(
             String kid,
             Algorithm algorithm,

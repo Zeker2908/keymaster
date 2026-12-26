@@ -19,7 +19,7 @@ public final class SigningKeyTestStore {
 
     public static List<StoredKey> loadAll(Pool pool) {
         return pool.query("""
-                        SELECT kid, alg, public_key, private_key_enc, nonce,
+                        SELECT kid, alg, public_key, private_key_enc, nonce, master_key_version,
                                created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         FROM keymaster.signing_key
                         ORDER BY kid
@@ -37,7 +37,7 @@ public final class SigningKeyTestStore {
 
     public static StoredKey load(Pool pool, String kid) {
         return pool.preparedQuery("""
-                        SELECT kid, alg, public_key, private_key_enc, nonce,
+                        SELECT kid, alg, public_key, private_key_enc, nonce, master_key_version,
                                created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         FROM keymaster.signing_key
                         WHERE kid = $1
@@ -62,21 +62,22 @@ public final class SigningKeyTestStore {
     public static void insert(Pool pool, StoredKey key) {
         pool.preparedQuery("""
                         INSERT INTO keymaster.signing_key (
-                            kid, alg, public_key, private_key_enc, nonce,
+                            kid, alg, public_key, private_key_enc, nonce, master_key_version,
                             created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         )
                         VALUES (
-                            $1, $2, $3::bytea, $4::bytea, $5::bytea,
-                            $6::timestamptz, $7::timestamptz, $8::timestamptz,
-                            $9::timestamptz, $10::timestamptz, $11::timestamptz
+                            $1, $2, $3::bytea, $4::bytea, $5::bytea, $6,
+                            $7::timestamptz, $8::timestamptz, $9::timestamptz,
+                            $10::timestamptz, $11::timestamptz, $12::timestamptz
                         )
                         """)
                 .execute(Tuple.from(new Object[]{
                         key.kid(),
                         key.alg(),
                         Buffer.buffer(key.publicKey()),
-                        Buffer.buffer(key.privateKeyEnc()),
-                        Buffer.buffer(key.nonce()),
+                        key.privateKeyEnc() == null ? null : Buffer.buffer(key.privateKeyEnc()),
+                        key.nonce() == null ? null : Buffer.buffer(key.nonce()),
+                        key.masterKeyVersion(),
                         key.createdAt(),
                         key.publishAt(),
                         key.activateAt(),
@@ -92,8 +93,9 @@ public final class SigningKeyTestStore {
                 row.getString("kid"),
                 row.getString("alg"),
                 row.getBuffer("public_key").getBytes(),
-                row.getBuffer("private_key_enc").getBytes(),
-                row.getBuffer("nonce").getBytes(),
+                bytes(row.getBuffer("private_key_enc")),
+                bytes(row.getBuffer("nonce")),
+                row.getInteger("master_key_version"),
                 row.getOffsetDateTime("created_at"),
                 row.getOffsetDateTime("publish_at"),
                 row.getOffsetDateTime("activate_at"),
@@ -103,12 +105,17 @@ public final class SigningKeyTestStore {
         );
     }
 
+    private static byte[] bytes(io.vertx.mutiny.core.buffer.Buffer buffer) {
+        return buffer == null ? null : buffer.getBytes();
+    }
+
     public record StoredKey(
             String kid,
             String alg,
             byte[] publicKey,
             byte[] privateKeyEnc,
             byte[] nonce,
+            int masterKeyVersion,
             OffsetDateTime createdAt,
             OffsetDateTime publishAt,
             OffsetDateTime activateAt,

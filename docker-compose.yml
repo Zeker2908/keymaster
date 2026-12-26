@@ -48,8 +48,11 @@ services:
       DB_PASS: ${DB_PASS:?DB_PASS is required in .env}
       JWT_ISSUER: ${JWT_ISSUER:-keymaster}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-gatekeeper}
-      # 32 байта в base64. Сгенерировать: openssl rand -base64 32
-      KEYMASTER_MASTER_KEY: ${KEYMASTER_MASTER_KEY:?KEYMASTER_MASTER_KEY is required in .env}
+      # JSON-кольцо мастер-ключей, например:
+      # {"active_version":1,"keys":{"1":"<base64-32-bytes>"}}
+      # Сгенерировать ключ: openssl rand -base64 32
+      # Ротация: docs/adr/024-master-key-rotation.md
+      KEYMASTER_MASTER_KEYS: ${KEYMASTER_MASTER_KEYS:?KEYMASTER_MASTER_KEYS is required in .env}
       # Bootstrap-админ для стенда; сменить/отключить после первого старта.
       # Пароль должен проходить политику: >= 15 символов, буква, цифра, спецсимвол.
       BOOTSTRAP_ADMIN_ENABLED: ${BOOTSTRAP_ADMIN_ENABLED:-true}

@@ -117,7 +117,7 @@ class BootstrapSigningKeyAlgorithmIntegrationTest extends IntegrationTestBase {
 
         byte[] decryptedPrivateKey = cipher.decrypt(new EncryptedKey(
                 stored.privateKeyEnc(),
-                stored.nonce()), kid);
+                stored.nonce()), kid, stored.masterKeyVersion());
 
         assertFalse(Arrays.equals(stored.privateKeyEnc(), decryptedPrivateKey),
                 "приватный ключ должен храниться в БД в зашифрованном виде");

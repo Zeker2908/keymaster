@@ -9,4 +9,8 @@ public class KeyDecryptionException extends KeyMasterException {
     public KeyDecryptionException(Throwable cause) {
         super(ErrorCode.KEY_DECRYPTION_FAILED, cause);
     }
+
+    public KeyDecryptionException(String message) {
+        super(ErrorCode.KEY_DECRYPTION_FAILED, message);
+    }
 }

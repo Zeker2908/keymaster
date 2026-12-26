@@ -10,6 +10,7 @@ import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 @ApplicationScoped
 public class SigningKeyRepository implements PanacheRepositoryBase<SigningKey, String> {
@@ -169,6 +170,101 @@ public class SigningKeyRepository implements PanacheRepositoryBase<SigningKey, S
                         .setParameter("now", now)
                         .setParameter("kid", kid)
                         .executeUpdate()));
+    }
+
+    public Uni<List<Integer>> findUnsupportedMasterKeyVersions(Set<Integer> versions, Instant now) {
+        return getSession()
+                .chain(session -> session.createQuery("""
+                                SELECT DISTINCT k.masterKeyVersion
+                                FROM SigningKey k
+                                WHERE k.privateKeyEnc IS NOT NULL
+                                  AND k.masterKeyVersion NOT IN :versions
+                                  AND (k.timeline.revokedAt IS NULL OR k.timeline.revokedAt > :now)
+                                  AND (k.timeline.retireAt IS NULL OR k.timeline.retireAt > :now)
+                                ORDER BY k.masterKeyVersion
+                                """, Integer.class)
+                        .setParameter("versions", versions)
+                        .setParameter("now", now)
+                        .getResultList());
+    }
+
+    public Uni<Long> countStaleMasterKeyRows(int activeVersion, Instant now) {
+        return getSession()
+                .chain(session -> session.createQuery("""
+                                SELECT count(k)
+                                FROM SigningKey k
+                                WHERE k.privateKeyEnc IS NOT NULL
+                                  AND k.masterKeyVersion <> :activeVersion
+                                  AND (k.timeline.revokedAt IS NULL OR k.timeline.revokedAt > :now)
+                                  AND (k.timeline.retireAt IS NULL OR k.timeline.retireAt > :now)
+                                """, Long.class)
+                        .setParameter("activeVersion", activeVersion)
+                        .setParameter("now", now)
+                        .getSingleResult());
+    }
+
+    public Uni<Integer> shredTerminalPrivateKeys(Instant now, int limit) {
+        return PersistenceErrors.translate(getSession()
+                .chain(session -> session.createNativeQuery("""
+                                UPDATE {h-schema}signing_key
+                                SET private_key_enc = NULL,
+                                    nonce = NULL
+                                WHERE kid IN (
+                                    SELECT kid
+                                    FROM {h-schema}signing_key
+                                    WHERE private_key_enc IS NOT NULL
+                                      AND (
+                                          (revoked_at IS NOT NULL AND revoked_at <= :now)
+                                          OR (retire_at IS NOT NULL AND retire_at <= :now)
+                                      )
+                                    ORDER BY kid
+                                    LIMIT :limit
+                                    FOR UPDATE SKIP LOCKED
+                                )
+                                """)
+                        .setParameter("now", now)
+                        .setParameter("limit", limit)
+                        .executeUpdate()));
+    }
+
+    public Uni<List<SigningKey>> lockStaleMasterKeyBatch(
+            int activeVersion,
+            Set<Integer> availableVersions,
+            Instant now,
+            int limit
+    ) {
+        if (availableVersions.isEmpty()) {
+            return Uni.createFrom().item(List.of());
+        }
+
+        return getSession()
+                .chain(session -> session.createNativeQuery("""
+                                SELECT kid
+                                FROM {h-schema}signing_key
+                                WHERE private_key_enc IS NOT NULL
+                                  AND master_key_version <> :activeVersion
+                                  AND master_key_version IN (:availableVersions)
+                                  AND (revoked_at IS NULL OR revoked_at > :now)
+                                  AND (retire_at IS NULL OR retire_at > :now)
+                                ORDER BY kid
+                                LIMIT :limit
+                                FOR UPDATE SKIP LOCKED
+                                """, String.class)
+                        .setParameter("activeVersion", activeVersion)
+                        .setParameter("availableVersions", availableVersions)
+                        .setParameter("now", now)
+                        .setParameter("limit", limit)
+                        .getResultList()
+                        .chain(kids -> kids.isEmpty()
+                                ? Uni.createFrom().item(List.<SigningKey>of())
+                                : session.createQuery("""
+                                                SELECT k
+                                                FROM SigningKey k
+                                                WHERE k.kid IN :kids
+                                                ORDER BY k.kid
+                                                """, SigningKey.class)
+                                        .setParameter("kids", kids)
+                                        .getResultList()));
     }
 
     public Uni<Integer> deleteTerminalBefore(Instant cutoff, int limit) {

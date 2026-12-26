@@ -144,11 +144,11 @@ class DisallowedAlgorithmIntegrationTest extends SigningKeyIntegrationTestBase {
 
         pool.preparedQuery("""
                         INSERT INTO keymaster.signing_key (
-                            kid, alg, public_key, private_key_enc, nonce,
+                            kid, alg, public_key, private_key_enc, nonce, master_key_version,
                             created_at, publish_at, activate_at, retire_at, remove_at, revoked_at
                         )
                         VALUES (
-                            $1, 'RS256', $2::bytea, $3::bytea, $4::bytea,
+                            $1, 'RS256', $2::bytea, $3::bytea, $4::bytea, 1,
                             $5::timestamptz, $6::timestamptz, $7::timestamptz,
                             $8::timestamptz, $9::timestamptz, NULL
                         )
