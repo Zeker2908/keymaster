@@ -33,7 +33,6 @@ import ru.zeker.keymaster.annotation.NoStore;
 import ru.zeker.keymaster.annotation.RequireAdmin;
 import ru.zeker.keymaster.domain.Patterns;
 import ru.zeker.keymaster.domain.context.RequestContext;
-import ru.zeker.keymaster.dto.request.AdminResetPasswordRequest;
 import ru.zeker.keymaster.dto.request.NewClientRequest;
 import ru.zeker.keymaster.dto.request.NewRoleRequest;
 import ru.zeker.keymaster.dto.response.ClientResponse;
@@ -227,32 +226,6 @@ public class AdminResource {
     )
     public Uni<Response> enablePrincipal(@PathParam("id") UUID id) {
         return principals.enable(context.actor(), id)
-                .replaceWith(Response.noContent().build());
-    }
-
-    @PUT
-    @Path("/users/{id}/password")
-    @RequireAdmin
-    @Consumes(MediaType.APPLICATION_JSON)
-    @Operation(
-            summary = "Сбросить пароль пользователя",
-            description = "Меняет пароль пользователя и отзывает все его refresh-сессии."
-    )
-    @APIResponse(responseCode = "204", description = "Пароль изменён")
-    @APIResponse(
-            responseCode = "400",
-            description = "Некорректные данные или слабый пароль",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-    )
-    @APIResponse(
-            responseCode = "404",
-            description = "Пользователь не найден",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-    )
-    public Uni<Response> resetPassword(
-            @PathParam("id") UUID id,
-            @NotNull @Valid AdminResetPasswordRequest request) {
-        return principals.adminResetPassword(context.actor(), id, request)
                 .replaceWith(Response.noContent().build());
     }
 

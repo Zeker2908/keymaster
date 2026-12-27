@@ -31,12 +31,12 @@ public class PrincipalRoleRepository implements PanacheRepositoryBase<PrincipalR
         }
 
         return find("""
-                        select pr
-                        from PrincipalRole pr
-                        join fetch pr.role
-                        where pr.id.principalId in ?1
-                        order by pr.role.name
-                        """, principalIds)
+                select pr
+                from PrincipalRole pr
+                join fetch pr.role
+                where pr.id.principalId in ?1
+                order by pr.role.name
+                """, principalIds)
                 .list()
                 .map(links -> links.stream().collect(Collectors.groupingBy(
                         link -> link.getId().getPrincipalId(),

@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotEmpty;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 @RegisterForReflection
-@Schema(description = "Запрос сброса пароля администратором")
+@Schema(description = "Запрос сброса пароля пользователя")
 public record AdminResetPasswordRequest(
         @NotEmpty
         @Schema(description = "Новый пароль", implementation = String.class, format = "password")

@@ -14,10 +14,11 @@ import java.util.List;
 @Schema(description = "Запрос создания пользователя")
 public record NewUserRequest(
         @NotBlank
-        @Size(min = 3, max = 32)
+        @Size(min = Patterns.LOGIN_MIN_LENGTH, max = Patterns.LOGIN_MAX_LENGTH)
         @Pattern(regexp = Patterns.LOGIN)
-        @Schema(description = "Логин: 3–32 символа, строчные латинские буквы, цифры, '.', '_' или '-'",
-                example = "jane.doe")
+        @Schema(description = "Логин: 3–64 символа, строчные латинские буквы, цифры, '.', '_' или '-'. "
+                + "Рекомендуется проектный формат <project>.<local-id>",
+                example = "shop.8f14e45f-ea9b-4f7c-9d39-1a2b3c4d5e6f")
         String login,
 
         @NotEmpty

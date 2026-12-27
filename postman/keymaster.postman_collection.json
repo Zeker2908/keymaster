@@ -167,7 +167,7 @@
     },
     {
       "name": "02 · Admin: пользователи и принципалы",
-      "description": "Требуется роль admin, кроме «Create user»: этот путь доступен и регистратору без admin, если его ролям делегированы нужные роли (папка «08 · Admin: делегации ролей»).\n\nСоздание пользователя и сброс его пароля — /admin/users; общие операции (список, получение, роли, блокировка) для пользователей и API-клиентов — /admin/principals. Роль account назначается пользователю автоматически при создании.\n\n«Create user» кладёт id нового принципала в {{targetPrincipalId}} — остальные запросы папки работают с ним. Для API-клиентов используйте папку «07 · Admin: API-клиенты».",
+      "description": "Требуется роль admin, кроме «Create user» и «Reset user password»: эти пути доступны и регистратору без admin, если его ролям делегированы нужные роли (папка «09 · Admin: делегации ролей»).\n\nСоздание пользователя и сброс его пароля — /admin/users; общие операции (список, получение, роли, блокировка) для пользователей и API-клиентов — /admin/principals. Роль account назначается пользователю автоматически при создании.\n\n«Create user» кладёт id нового принципала в {{targetPrincipalId}} — остальные запросы папки работают с ним. Для API-клиентов используйте папку «08 · Admin: API-клиенты».",
       "item": [
         {
           "name": "List principals",
@@ -244,7 +244,7 @@
                 }
               }
             },
-            "description": "Логин: 3–32 символа [a-z0-9._-]. Пароль обязан проходить политику: >= 15 символов, буква, цифра, спецсимвол.\n\nАдмин может назначать любые роли без лимита. Регистратор без admin — только роли, делегированные его ролям: нет делегаций — 403 FORBIDDEN, запрошена неделегированная роль — 403 ROLE_NOT_DELEGATED. Для не-админов действуют лимиты 30/мин и 2000/день на x-user-id (429 с Retry-After), а конфликт логина возвращает 409 LOGIN_ALREADY_EXISTS вместо PRINCIPAL_ALREADY_EXISTS."
+            "description": "Логин: 3–64 символа [a-z0-9._-], рекомендуется проектный формат <project>.<local-id>. Пароль обязан проходить политику: >= 15 символов, буква, цифра, спецсимвол.\n\nАдмин может назначать любые роли без лимита. Регистратор без admin — только роли, делегированные его ролям: нет делегаций — 403 FORBIDDEN, запрошена неделегированная роль — 403 ROLE_NOT_DELEGATED. Для не-админов действуют лимиты 30/мин и 2000/день на x-user-id (429 с Retry-After), а конфликт логина возвращает 409 LOGIN_ALREADY_EXISTS вместо PRINCIPAL_ALREADY_EXISTS."
           },
           "response": [],
           "event": [
@@ -410,14 +410,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"oldPassword\": \"not-used\",\n  \"newPassword\": \"{{newUserPassword}}\"\n}",
+              "raw": "{\n  \"newPassword\": \"{{newUserPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Админский сброс пароля пользователя. Клиенту этот путь недоступен (404 USER_NOT_FOUND) — для клиента используйте ротацию секрета. oldPassword для валидации обязателен, но не проверяется."
+            "description": "Сброс пароля пользователя и отзыв всех его refresh-сессий. Доступен админу, а регистратору без admin — только если все проектные роли пользователя (кроме автоматической account) входят в делегированные роли регистратора; иначе 403 ROLE_NOT_DELEGATED (нет делегаций — 403 FORBIDDEN). Клиенту этот путь недоступен (404 USER_NOT_FOUND) — для клиента используйте ротацию секрета. Для не-админов действует лимит 30/мин и 2000/день на x-user-id (429 с Retry-After)."
           },
           "response": []
         }
@@ -425,7 +425,7 @@
     },
     {
       "name": "03 · Admin: роли и правила",
-      "description": "Управление RBAC-правилами. Сначала выполните «Create role» ({{roleName}}), иначе «Add role rule» вернёт 404.\n\nРоли admin/account и системные правила защищены — для них будет 409. Если правило админ-пути добавляют роли, которая уже делегирована регистратору, правило принимается, но в лог пишется WARN (см. папку 08).",
+      "description": "Управление RBAC-правилами. Сначала выполните «Create role» ({{roleName}}), иначе «Add role rule» вернёт 404.\n\nРоли admin/account и системные правила защищены — для них будет 409. Если правило админ-пути добавляют роли, которая уже делегирована регистратору, правило принимается, но в лог пишется WARN (см. папку 09).",
       "item": [
         {
           "name": "Create role",
@@ -1283,7 +1283,7 @@
     },
     {
       "name": "08 · Admin: API-клиенты",
-      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}, а clientId (логин) — в {{clientLogin}}.\n\nclientId: 3–32 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 PRINCIPAL_ALREADY_EXISTS.\n\nClient token: POST /v1/auth/token (OAuth2 client_credentials). Клиент аутентифицируется только через HTTP Basic (client_secret_basic); access_token сохраняется в {{accessToken}} (и дублируется в {{clientAccessToken}}), sub — в {{clientPrincipalId}}, roles из JWT — в {{clientRoles}}. Секрет можно заменить через «Rotate client secret» — старые выпущенные access-токены доживут до истечения expires_in.",
+      "description": "Требуется роль admin. Создание клиента возвращает clientSecret один раз и сохраняет его в {{clientSecret}}; id клиента сохраняется в {{targetClientId}}, а clientId (логин) — в {{clientLogin}}.\n\nclientId: 3–64 символа [a-z0-9._-]. Роли admin и account клиенту запрещены (400 ROLE_FORBIDDEN), занятое имя — 409 PRINCIPAL_ALREADY_EXISTS.\n\nClient token: POST /v1/auth/token (OAuth2 client_credentials). Клиент аутентифицируется только через HTTP Basic (client_secret_basic); access_token сохраняется в {{accessToken}} (и дублируется в {{clientAccessToken}}), sub — в {{clientPrincipalId}}, roles из JWT — в {{clientRoles}}. Секрет можно заменить через «Rotate client secret» — старые выпущенные access-токены доживут до истечения expires_in.",
       "item": [
         {
           "name": "Create client",
@@ -1317,7 +1317,7 @@
                 }
               }
             },
-            "description": "Создаёт API-клиента. clientId: 3–32 символа [a-z0-9._-]; roles необязательны, account автоматически не добавляется, admin/account запрещены. Секрет возвращается один раз с Cache-Control: no-store."
+            "description": "Создаёт API-клиента. clientId: 3–64 символа [a-z0-9._-]; roles необязательны, account автоматически не добавляется, admin/account запрещены. Секрет возвращается один раз с Cache-Control: no-store."
           },
           "response": [],
           "event": [

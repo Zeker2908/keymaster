@@ -6,7 +6,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -21,16 +23,19 @@ import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import ru.zeker.keymaster.annotation.RequireIdentity;
 import ru.zeker.keymaster.domain.context.RequestContext;
+import ru.zeker.keymaster.dto.request.AdminResetPasswordRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.dto.response.UserResponse;
 import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.service.PrincipalService;
 
+import java.util.UUID;
+
 @Path("/v1/admin")
 @ApplicationScoped
 @RequiredArgsConstructor
 @Produces(MediaType.APPLICATION_JSON)
-@Tag(name = "User registration", description = "Регистрация пользователей")
+@Tag(name = "User registration", description = "Регистрация и пароль пользователей")
 @SecurityRequirementsSet({
         @SecurityRequirement(name = "bearer")
 })
@@ -75,5 +80,43 @@ public class UserRegistrationResource {
                                 UriBuilder.fromPath("/v1/admin/principals/{id}").build(user.id()))
                         .entity(user)
                         .build());
+    }
+
+    @PUT
+    @Path("/users/{id}/password")
+    @RequireIdentity
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(
+            summary = "Сбросить пароль пользователя",
+            description = "Меняет пароль пользователя и отзывает все его refresh-сессии. "
+                    + "Доступно админу, а регистратору без admin — только если все проектные роли "
+                    + "пользователя входят в делегированные роли регистратора."
+    )
+    @APIResponse(responseCode = "204", description = "Пароль изменён")
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректные данные или слабый пароль",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "403",
+            description = "Нет делегаций или роли пользователя вне делегированного объёма",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "404",
+            description = "Пользователь не найден",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "429",
+            description = "Превышен лимит сброса паролей регистратором",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    public Uni<Response> resetPassword(
+            @PathParam("id") UUID id,
+            @NotNull @Valid AdminResetPasswordRequest request) {
+        return principals.adminResetPassword(context.actor(), context.getRoles(), id, request)
+                .replaceWith(Response.noContent().build());
     }
 }

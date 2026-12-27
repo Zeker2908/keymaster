@@ -31,6 +31,7 @@ import ru.zeker.keymaster.repository.PrincipalRoleRepository;
 import ru.zeker.keymaster.repository.RoleDelegationRepository;
 import ru.zeker.keymaster.service.jwt.RefreshTokenService;
 import ru.zeker.keymaster.service.password.PasswordHasher;
+import ru.zeker.keymaster.service.throttle.PasswordResetThrottle;
 import ru.zeker.keymaster.service.throttle.ThrottleTicket;
 import ru.zeker.keymaster.service.throttle.UserCreationThrottle;
 import ru.zeker.keymaster.util.AuditDetails;
@@ -61,6 +62,7 @@ public class PrincipalService {
     private final PasswordHasher hasher;
     private final RefreshTokenService refreshTokens;
     private final UserCreationThrottle creationThrottle;
+    private final PasswordResetThrottle resetThrottle;
     private final Clock clock;
 
     public Uni<Subject> getByLogin(String login) {
@@ -283,9 +285,24 @@ public class PrincipalService {
                 .replaceWithVoid();
     }
 
-    public Uni<Void> adminResetPassword(Actor actor, UUID userId, AdminResetPasswordRequest request) {
-        log.info("Reset password user id={}", userId);
+    public Uni<Void> adminResetPassword(Actor actor, List<String> actorRoles, UUID userId,
+                                        AdminResetPasswordRequest request) {
+        if (actorRoles != null && actorRoles.contains(Role.ADMIN_ROLE)) {
+            log.info("Admin reset password user id={}", userId);
+            return resetPasswordForUser(actor, userId, request);
+        }
 
+        log.info("Delegated password reset user id={}, actor id={}", userId, actor.userId());
+
+        return allowedRoleNames(actorRoles)
+                .chain(allowed -> allowed.isEmpty()
+                        ? Uni.createFrom().failure(
+                        new KeyMasterException(ErrorCode.FORBIDDEN, "No delegated roles available"))
+                        : resetPasswordWithLimit(actor, userId, request, allowed))
+                .onFailure().invoke(_ -> Secrets.wipe(request.newPassword()));
+    }
+
+    private Uni<Void> resetPasswordForUser(Actor actor, UUID userId, AdminResetPasswordRequest request) {
         return Panache.withSession(() -> principals.findById(userId))
                 .onItem().ifNull().failWith(() ->
                         new KeyMasterException(ErrorCode.USER_NOT_FOUND))
@@ -293,6 +310,36 @@ public class PrincipalService {
                         ? changePassword(actor, user, request.newPassword())
                         : Uni.createFrom().failure(new KeyMasterException(ErrorCode.USER_NOT_FOUND)))
                 .onFailure().invoke(_ -> Secrets.wipe(request.newPassword()));
+    }
+
+    private Uni<Void> resetPasswordWithLimit(Actor actor, UUID userId, AdminResetPasswordRequest request,
+                                             Set<String> allowed) {
+        ThrottleTicket ticket = resetThrottle.acquire(actor.userId());
+
+        return Panache.withSession(() -> principals.findById(userId)
+                .onItem().ifNull().failWith(() ->
+                        new KeyMasterException(ErrorCode.USER_NOT_FOUND))
+                .chain(user -> user.getKind() == PrincipalKind.USER
+                        ? principalRoles.findRolesByPrincipalId(userId)
+                        .chain(targetRoles -> checkTargetDelegated(targetRoles, allowed))
+                        .replaceWith(user)
+                        : Uni.createFrom().failure(new KeyMasterException(ErrorCode.USER_NOT_FOUND))))
+                .chain(user -> changePassword(actor, user, request.newPassword()))
+                .onFailure(PrincipalService::isInfrastructureFailure)
+                .invoke(ticket::refund);
+    }
+
+    private static Uni<Void> checkTargetDelegated(List<Role> targetRoles, Set<String> allowed) {
+        List<String> scopedRoles = targetRoles.stream()
+                .map(Role::getName)
+                .filter(name -> !Role.ACCOUNT_ROLE.equals(name))
+                .toList();
+
+        if (scopedRoles.isEmpty() || !allowed.containsAll(scopedRoles)) {
+            return Uni.createFrom().failure(new KeyMasterException(ErrorCode.ROLE_NOT_DELEGATED));
+        }
+
+        return Uni.createFrom().voidItem();
     }
 
     public Uni<Void> resetPassword(Actor actor, ResetPasswordRequest request) {

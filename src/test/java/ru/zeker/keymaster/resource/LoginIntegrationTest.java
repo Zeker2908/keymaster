@@ -61,6 +61,17 @@ class LoginIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void acceptsProjectScopedLoginLongerThanLegacyLimit() throws Exception {
+        String login = "projecta." + UUID.randomUUID();
+        Response created = createUser(login, List.of());
+        assertEquals(login, created.jsonPath().getString("login"));
+
+        login(login, VALID_PASSWORD).then()
+                .statusCode(200)
+                .body("accessToken", not(emptyOrNullString()));
+    }
+
+    @Test
     void returnsSignedAccessAndRefreshTokens() throws Exception {
         String role = uniqueRoleName();
         createRole(role).then().statusCode(201);

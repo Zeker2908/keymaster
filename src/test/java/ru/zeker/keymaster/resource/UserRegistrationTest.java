@@ -49,6 +49,36 @@ class UserRegistrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void acceptsMaxLengthLoginAndRejectsLonger() {
+        String maxLogin = "shop." + "a".repeat(59);
+        createUser(maxLogin, List.of())
+                .then()
+                .statusCode(201)
+                .body("login", equalTo(maxLogin));
+
+        String tooLong = "a".repeat(65);
+
+        adminRequest()
+                .contentType(ContentType.JSON)
+                .body(Map.of(
+                        "login", tooLong,
+                        "password", VALID_PASSWORD,
+                        "roles", List.of()
+                ))
+                .when()
+                .post("/v1/admin/users")
+                .then()
+                .statusCode(400)
+                .body("error", equalTo("Bad Request"));
+
+        assertEquals(0L, count("""
+                SELECT count(*) AS c
+                FROM keymaster.principal
+                WHERE login = $1
+                """, tooLong));
+    }
+
+    @Test
     void rejectsUnknownRoleWithoutInsertingPrincipal() {
         String login = uniqueLogin();
 

@@ -22,4 +22,13 @@ class LoginNormalizerTest {
         assertNull(LoginNormalizer.normalize("bad login"));
         assertNull(LoginNormalizer.normalize("a".repeat(LoginNormalizer.MAX_LENGTH + 1)));
     }
+
+    @Test
+    void acceptsProjectScopedLoginsUpToMaxLength() {
+        String projectLogin = "projecta." + java.util.UUID.randomUUID();
+        assertEquals(projectLogin, LoginNormalizer.normalize(projectLogin));
+
+        String maxLength = "a".repeat(LoginNormalizer.MAX_LENGTH);
+        assertEquals(maxLength, LoginNormalizer.normalize(maxLength));
+    }
 }

@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 public final class LoginNormalizer {
 
-    public static final int MAX_LENGTH = 32;
+    public static final int MAX_LENGTH = Patterns.LOGIN_MAX_LENGTH;
 
     private static final Pattern LOGIN = Pattern.compile(Patterns.LOGIN);
 

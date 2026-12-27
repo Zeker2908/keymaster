@@ -28,7 +28,7 @@ public class Principal extends UuidV4Entity {
     @Column(nullable = false)
     private PrincipalKind kind;
 
-    @Column(nullable = false, length = 32)
+    @Column(nullable = false, length = 64)
     private String login;
 
     @Enumerated(EnumType.STRING)

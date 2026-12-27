@@ -14,10 +14,10 @@ import java.util.List;
 @Schema(description = "Запрос создания API-клиента")
 public record NewClientRequest(
         @NotBlank
-        @Size(min = 3, max = 32)
+        @Size(min = Patterns.LOGIN_MIN_LENGTH, max = Patterns.LOGIN_MAX_LENGTH)
         @Pattern(regexp = Patterns.LOGIN)
         @JsonAlias("name")
-        @Schema(description = "Идентификатор клиента: 3–32 символа, строчные латинские буквы, цифры, '.', '_' или '-'",
+        @Schema(description = "Идентификатор клиента: 3–64 символа, строчные латинские буквы, цифры, '.', '_' или '-'",
                 example = "projecta-backend")
         String clientId,
 

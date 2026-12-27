@@ -24,7 +24,7 @@ class AdminAuthorizationMatrixIntegrationTest extends IntegrationTestBase {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "delete", "patch", "head", "options");
 
     @Test
-    void registrarCanAccessOnlyCreateUserUnderAdminApi() {
+    void registrarCanAccessOnlyCreateUserAndPasswordResetUnderAdminApi() {
         String manager = uniqueRole("mgr");
         String assignable = uniqueRole("asg");
         createRole(manager).then().statusCode(201);
@@ -50,6 +50,7 @@ class AdminAuthorizationMatrixIntegrationTest extends IntegrationTestBase {
         UUID actorId = UUID.randomUUID();
         int adminOperations = 0;
         boolean createUserSeen = false;
+        boolean resetPasswordSeen = false;
 
         for (Map.Entry<String, Map<String, Object>> pathEntry : paths.entrySet()) {
             String openApiPath = pathEntry.getKey();
@@ -73,6 +74,13 @@ class AdminAuthorizationMatrixIntegrationTest extends IntegrationTestBase {
                     assertEquals(201, response.statusCode(),
                             () -> "registrar must be able to create users, path=" + method + " " + path
                                     + ", response=" + response.asString());
+                } else if ("put".equals(method) && path.matches("/v1/admin/users/[^/]+/password")) {
+                    resetPasswordSeen = true;
+                    assertEquals(404, response.statusCode(),
+                            () -> "registrar must pass authorization for password reset before target lookup, path="
+                                    + method + " " + path + ", response=" + response.asString());
+                    assertEquals("USER_NOT_FOUND", response.jsonPath().getString("error"),
+                            () -> "unexpected error for " + method + " " + path);
                 } else {
                     assertEquals(403, response.statusCode(),
                             () -> "registrar must not access " + method + " " + path
@@ -85,6 +93,7 @@ class AdminAuthorizationMatrixIntegrationTest extends IntegrationTestBase {
 
         int operations = adminOperations;
         assertTrue(createUserSeen, "OpenAPI must enumerate POST /v1/admin/users");
+        assertTrue(resetPasswordSeen, "OpenAPI must enumerate PUT /v1/admin/users/{id}/password");
         assertTrue(operations > 10,
                 () -> "expected the full admin API in OpenAPI, got " + operations + " operations");
     }
@@ -95,7 +104,9 @@ class AdminAuthorizationMatrixIntegrationTest extends IntegrationTestBase {
                 .header(USER_ROLES_HEADER, manager)
                 .contentType(ContentType.JSON);
 
-        if ("post".equals(method) || "put".equals(method)) {
+        if ("put".equals(method) && path.matches("/v1/admin/users/[^/]+/password")) {
+            request.body(Map.of("newPassword", VALID_PASSWORD));
+        } else if ("post".equals(method) || "put".equals(method)) {
             request.body(Map.of(
                     "login", uniqueLogin(),
                     "password", VALID_PASSWORD,

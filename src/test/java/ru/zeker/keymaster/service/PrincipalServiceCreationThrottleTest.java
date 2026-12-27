@@ -22,6 +22,7 @@ import ru.zeker.keymaster.repository.PrincipalRoleRepository;
 import ru.zeker.keymaster.repository.RoleDelegationRepository;
 import ru.zeker.keymaster.service.jwt.RefreshTokenService;
 import ru.zeker.keymaster.service.password.PasswordHasher;
+import ru.zeker.keymaster.service.throttle.PasswordResetThrottle;
 import ru.zeker.keymaster.service.throttle.UserCreationThrottle;
 
 import java.time.Clock;
@@ -86,6 +87,7 @@ class PrincipalServiceCreationThrottleTest {
                 hasher,
                 mock(RefreshTokenService.class),
                 throttle,
+                mock(PasswordResetThrottle.class),
                 clock
         );
 

@@ -29,9 +29,10 @@ JWT-токены · JWKS · RBAC-правила · API-клиенты · рот�
 ### Сценарий использования
 
 1. Админ заводит роли проекта и правила путей для конкретного сервиса (`service=projecta`, роль `projecta.user` → `/projecta/**`).
-2. Бэкенд проекта через API-клиента с ролью-регистратором и делегациями создаёт пользователей через `POST /v1/admin/users`.
+2. Бэкенд проекта через API-клиента с ролью-регистратором и делегациями создаёт пользователей через `POST /v1/admin/users`. Пользователи локальны для проекта, их логины имеют формат `<project>.<local-id>` (например, `projecta.<uuid>`).
 3. Пользователь логинится в `keymaster` через гейтвей и получает токен.
 4. Sidecar-гейтвей проверяет подпись по `/v1/jwks` и правила по `/v1/rules?service=<UPSTREAM_SERVICE_NAME>`, а затем проксирует запрос в upstream-сервис с заголовками `x-user-id`, `x-user-roles`, `x-forwarded-for` и `x-request-id`.
+5. Для сценария «забыл пароль» бэкенд проекта сам подтверждает владение почтой/телефоном, принимает новый пароль и меняет его через `PUT /v1/admin/users/{id}/password` в пределах делегированных ему ролей.
 
 ### Не цели
 
@@ -44,7 +45,7 @@ JWT-токены · JWKS · RBAC-правила · API-клиенты · рот�
 | **Аутентификация** | Логин по `username`/паролю, access-JWT (`sub`, `roles`, `iss`, `aud`, `exp`, `kid`), refresh-токены с ротацией, reuse detection и лимитом сессий, web-flow с refresh в `HttpOnly` cookie, смена собственного пароля |
 | **API-клиенты** | Client credentials (`POST /v1/auth/token`), секрет показывается один раз, ротация секрета, отзыв через disable |
 | **Пользователи и роли** | Создание пользователей, смена/сброс пароля, назначение и снятие ролей, защита последнего админа, блокировка с отзывом сессий |
-| **Делегации** | Регистратор без роли `admin` может назначать только явно делегированные роли; защита от цепочек и от выдачи доступа к админ-API; лимиты создания пользователей |
+| **Делегации** | Регистратор без роли `admin` может назначать только явно делегированные роли и сбрасывать пароль только пользователям, все проектные роли которых входят в его делегации; защита от цепочек и от выдачи доступа к админ-API; лимиты создания и сброса пароля |
 | **Правила доступа** | Allow-only RBAC-правила для гейтвея в разрезе `service`, валидация путей и методов, защита админ-путей, выдача по `/v1/rules?service=<имя>`, условный GET с `ETag` и `304`, версия документа в `X-Rules-Version` |
 | **Ключи подписи** | RS256/384/512, PS256/384/512, ES256/384/512; шифрованное хранение AES-256-GCM, предпубликация, плановая и экстренная ротация, JWKS |
 | **Безопасность** | Argon2id с ограниченным пулом хэширования, троттлинг входа и токенов, экранирование секретов в логах, append-only аудит |
@@ -219,7 +220,7 @@ docker pull zeker2908/keymaster:latest
 | Файл | Назначение |
 |---|---|
 | [`docker-compose.yml`](docker-compose.yml) | Полный локальный стенд: PostgreSQL, `keymaster`, `gatekeeper` и стек наблюдаемости (Loki, Alloy, Prometheus, cAdvisor, Grafana) |
-| [`docker-compose.loadtest.yml`](docker-compose.loadtest.yml) | Override для нагрузочных тестов: отключает IP-лимиты входа и `/auth/token`, поднимает лимиты логина/пары/создания пользователей и `MAX_SESSIONS` до 1000, ускоряет обновление правил gatekeeper (`RULES_REFRESH_SECS=1`), добавляет сервис `k6` под профилем `loadtest` |
+| [`docker-compose.loadtest.yml`](docker-compose.loadtest.yml) | Override для нагрузочных тестов: отключает IP-лимиты входа и `/auth/token`, поднимает лимиты логина/пары/создания пользователей/сброса пароля и `MAX_SESSIONS` до 1000, ускоряет обновление правил gatekeeper (`RULES_REFRESH_SECS=1`), добавляет сервис `k6` под профилем `loadtest` |
 
 ### Сервисы стенда
 
@@ -285,10 +286,10 @@ docker pull zeker2908/keymaster:latest
 
 | Метод и путь | Назначение |
 |---|---|
-| `POST /v1/admin/users` | Создать пользователя; роль `account` назначается автоматически |
+| `POST /v1/admin/users` | Создать пользователя; роль `account` назначается автоматически; логин `3–64` символа (рекомендуется `<project>.<local-id>`) |
 | `GET /v1/admin/principals?page=0&size=20` | Страница всех принципалов (пользователи и API-клиенты) |
 | `GET /v1/admin/principals/{id}` | Получить принципала и его роли |
-| `PUT /v1/admin/users/{id}/password` | Сбросить пароль пользователя |
+| `PUT /v1/admin/users/{id}/password` | Сбросить пароль пользователя (админ или регистратор в пределах делегированных ролей) |
 | `PUT /v1/admin/principals/{id}/roles/{role}` | Назначить роль (идемпотентно) |
 | `DELETE /v1/admin/principals/{id}/roles/{role}` | Снять роль (защита последнего админа) |
 | `POST /v1/admin/principals/{id}/disable` | Заблокировать принципала и отозвать сессии |
@@ -329,8 +330,8 @@ docker pull zeker2908/keymaster:latest
 
 ### Правила доступа к admin-API
 
-- Все `/v1/admin/*`, кроме `POST /v1/admin/users`, требуют заголовки `X-User-Id` (UUID) и `X-User-Roles` с ролью `admin`. Их проставляет гейтвей; при отсутствии или невалидности — `401`, без роли `admin` — `403`.
-- `POST /v1/admin/users` требует только валидный UUID в `X-User-Id`; `X-User-Roles` необязателен. Админ может назначать любые роли. Регистратор без `admin` — только роли, делегированные его ролям ([ADR-023](docs/adr/023-role-delegations.md)): нет делегаций — `403 FORBIDDEN`, запрошены неделегированные роли — `403 ROLE_NOT_DELEGATED`. Для не-админов действуют лимиты 30 попыток в минуту и 2000 в день на `X-User-Id` (`429` с `Retry-After`).
+- Все `/v1/admin/*`, кроме `POST /v1/admin/users` и `PUT /v1/admin/users/{id}/password`, требуют заголовки `X-User-Id` (UUID) и `X-User-Roles` с ролью `admin`. Их проставляет гейтвей; при отсутствии или невалидности — `401`, без роли `admin` — `403`.
+- `POST /v1/admin/users` и `PUT /v1/admin/users/{id}/password` требуют только валидный UUID в `X-User-Id`; `X-User-Roles` необязателен. Админ может назначать любые роли и сбрасывать пароль любому пользователю без лимита. Регистратор без `admin` — только роли, делегированные его ролям ([ADR-023](docs/adr/023-role-delegations.md)): нет делегаций — `403 FORBIDDEN`, запрошены неделегированные роли — `403 ROLE_NOT_DELEGATED`; сброс пароля разрешён, только если все проектные роли пользователя (кроме автоматической `account`) входят в делегированные роли, иначе — `403 ROLE_NOT_DELEGATED`. Клиентам сброс недоступен (`404 USER_NOT_FOUND`), как и неизвестным пользователям. Для не-админов действуют отдельные лимиты 30 попыток в минуту и 2000 в день на `X-User-Id` для создания и для сброса пароля (`429` с `Retry-After`).
 - Роли в `X-User-Roles` разделяются запятыми, обрезаются и сравниваются точно, без нормализации регистра.
 
 ### Ошибки
@@ -404,6 +405,8 @@ docker pull zeker2908/keymaster:latest
 | `AUTH_TOKEN_PAIR_LIMIT_MAX_ATTEMPTS`, `AUTH_TOKEN_PAIR_LIMIT_WINDOW` | `5`, `PT5M` | Лимит для пары IP + `client_id` |
 | `ADMIN_USER_CREATION_MINUTE_LIMIT_MAX_ATTEMPTS`, `ADMIN_USER_CREATION_MINUTE_LIMIT_WINDOW` | `30`, `PT1M` | Минутный лимит создания пользователей не-админом на `X-User-Id` |
 | `ADMIN_USER_CREATION_DAILY_LIMIT_MAX_ATTEMPTS`, `ADMIN_USER_CREATION_DAILY_LIMIT_WINDOW` | `2000`, `P1D` | Дневной лимит создания пользователей не-админом |
+| `ADMIN_PASSWORD_RESET_MINUTE_LIMIT_MAX_ATTEMPTS`, `ADMIN_PASSWORD_RESET_MINUTE_LIMIT_WINDOW` | `30`, `PT1M` | Минутный лимит сброса пароля не-админом на `X-User-Id` |
+| `ADMIN_PASSWORD_RESET_DAILY_LIMIT_MAX_ATTEMPTS`, `ADMIN_PASSWORD_RESET_DAILY_LIMIT_WINDOW` | `2000`, `P1D` | Дневной лимит сброса пароля не-админом |
 
 ### Правила
 
@@ -446,7 +449,7 @@ bash mvnw package -Pnative -DskipTests
 | **Контракт и OpenAPI** | `OpenApiTest`, `GatewayKeyRotationSimulationTest`, `RulesValidatorTest`, `JwksResourceIntegrationTest` | Проверка парсера и валидатора правил, формата JWKS/JWT и публикации OpenAPI/Swagger UI |
 | **Нагрузочные (k6)** | [`loadtest/README.md`](loadtest/README.md) | Отдельный стенд с [`docker-compose.loadtest.yml`](docker-compose.loadtest.yml) |
 
-На момент последнего прогона (24.12.2026, JDK 25): **464 теста в 69 классах, 0 failures, 0 errors, 0 skipped**. Из них 40 классов — `@QuarkusTest`.
+На момент последнего прогона (27.12.2026, JDK 25): **491 тест в 74 классах, 0 failures, 0 errors, 0 skipped**. Из них 43 класса — `@QuarkusTest`.
 
 ### Особенности тестов
 
@@ -484,7 +487,7 @@ VUS=20 DURATION=3m RAMP=30s docker compose -f docker-compose.yml -f docker-compo
 docker compose up -d keymaster
 ```
 
-`docker-compose.loadtest.yml` нужен потому, что штатные лимиты (вход и `/auth/token` с одного IP, 5 попыток на пару IP + логин/клиент, создание пользователей не-админом, `MAX_SESSIONS=20`, обновление правил gatekeeper раз в 15 c) неизбежно дадут `429` или сильную задержку при нагрузке с одного адреса. Подробнее — в [`loadtest/README.md`](loadtest/README.md).
+`docker-compose.loadtest.yml` нужен потому, что штатные лимиты (вход и `/auth/token` с одного IP, 5 попыток на пару IP + логин/клиент, создание пользователей и сброс пароля не-админом, `MAX_SESSIONS=20`, обновление правил gatekeeper раз в 15 c) неизбежно дадут `429` или сильную задержку при нагрузке с одного адреса. Подробнее — в [`loadtest/README.md`](loadtest/README.md).
 
 ## Наблюдаемость
 
@@ -528,7 +531,8 @@ docker compose up -d keymaster
 - **Аудит:** append-only `audit_log` (триггеры запрещают `UPDATE`/`DELETE`/`TRUNCATE`), запись в той же транзакции, что и изменение ([ADR-007](docs/adr/007-audit.md)). Ответы `403` и `429` в аудит не пишутся.
 - **Делегации ролей:** только явно делегированные роли, не транзитивны; запрещены для `admin`/`account`, циклов и цепочек, а также для ролей с правилами на защищённые админ-пути ([ADR-023](docs/adr/023-role-delegations.md)).
 - **Создание пользователей регистратором:** лимиты 30/мин и 2000/день на `X-User-Id`; лимит расходуется до проверки пароля и хэширования. Конфликт логина для регистратора даёт `409 LOGIN_ALREADY_EXISTS` — ограниченная утечка факта существования логина снижается лимитами (см. ADR-023).
-- **Граница доверия:** сервис доверяет заголовкам `x-user-*` и должен быть недоступен в обход гейтвея ([ADR-001](docs/adr/001-stack-and-trust-boundary.md)). В compose порт `keymaster` опубликован только на `127.0.0.1` для отладки.
+- **Сброс пароля регистратором:** только для пользователей, все проектные роли которых входят в делегированный объём (не пересечение ролей), поэтому нельзя сбросить пароль пользователя с чужой ролью или `admin`; роль `account` учитывается как автоматическая. Лимиты 30/мин и 2000/день на `X-User-Id`, успешный сброс отзывает все refresh-сессии и пишет `credentials.changed_at` от имени актора; `403`/`404`/`429` не аудируются.
+- **Граница доверия:** сервис доверяет заголовкам `x-user-*` и должен быть недоступен в обход гейтвея ([ADR-001](docs/adr/001-stack-and-trust-boundary.md)). В compose порт `keymaster` опубликован только на `127.0.0.1` для отладки. Бэкенд проекта сам подтверждает владение почтой/телефоном и передаёт новый пароль только по доверенному каналу; `keymaster` не хранит контакты и не отправляет письма.
 - **Bootstrap-админ:** пароль из env (`BOOTSTRAP_ADMIN_PASSWORD`) годится только для тестового стенда; после первого входа смените пароль через `POST /v1/auth/password` ([ADR-012](docs/adr/012-bootstrap-admin.md)).
 - **Мастер-ключ:** `KEYMASTER_MASTER_KEYS` — JSON-кольцо версий, каждый ключ 32 случайных байта в base64; в compose значение обязательно задаётся через `.env`, значение по умолчанию отсутствует. Аварийная ротация — по [ADR-024](docs/adr/024-master-key-rotation.md): трёхфазный rollout, фоновое перешифрование и crypto-shredding отозванных/снятых ключей. Если утекли и бэкап БД, и мастер-ключ, одной ротации недостаточно — нужны аварийная ротация signing-ключей и отзыв сессий/токенов, а старые бэкапы остаются скомпрометированными.
 - **Троттлинг:** in-memory счётчики (Caffeine) на экземпляр; при горизонтальном масштабировании лимиты не суммируются между экземплярами ([ADR-015](docs/adr/015-login-throttling.md)).
@@ -543,7 +547,7 @@ docker compose up -d keymaster
 |---|---|
 | [ADR-001](docs/adr/001-stack-and-trust-boundary.md) | Стек (Quarkus 3.40 LTS, Java 25, реактивный, Flyway через JDBC) и граница доверия |
 | [ADR-002](docs/adr/002-totp.md) | TOTP как опциональный второй фактор (черновик, после этапа 10) |
-| [ADR-003](docs/adr/003-login-identifier.md) | Идентификатор входа: username без почты, `sub` равен UUID принципала |
+| [ADR-003](docs/adr/003-login-identifier.md) | Идентификатор входа: username без почты, проектный логин `[a-z0-9._-]{3,64}`, `sub` равен UUID принципала |
 | [ADR-004](docs/adr/004-registration.md) | Регистрация только через админ-API; инвайт-коды позже |
 | [ADR-005](docs/adr/005-password-hashing.md) | Хэширование паролей: Argon2id, параметры, ограниченный пул, политика и нормализация |
 | [ADR-006](docs/adr/006-principal-model.md) | Единая модель принципалов (user и client), `sub` равен UUID |
@@ -556,7 +560,7 @@ docker compose up -d keymaster
 | [ADR-013](docs/adr/013-jwks-publication.md) | Публикация JWKS: предпубликация ключей и поведение при ротации |
 | [ADR-014](docs/adr/014-access-token.md) | Access-токен: claims, TTL, leeway, подпись |
 | [ADR-015](docs/adr/015-login-throttling.md) | Троттлинг входа: IP, логин и пара (IP, логин), единая нормализация, TTL кэша |
-| [ADR-023](docs/adr/023-role-delegations.md) | Делегации ролей регистраторам, защита админ-путей, лимиты и аудит создания пользователей |
+| [ADR-023](docs/adr/023-role-delegations.md) | Делегации ролей регистраторам, защита админ-путей, сброс пароля в делегированном объёме, лимиты и аудит |
 | [ADR-024](docs/adr/024-master-key-rotation.md) | Аварийная ротация мастер-ключа: JSON-кольцо в env, версия у строки, фоновое перешифрование, crypto-shredding, трёхфазный rollout |
 
 ### Другие материалы
@@ -593,7 +597,7 @@ docker compose up -d keymaster
 │   └── util/           # Secrets, EntityTag, ExceptionTranslator и др.
 ├── src/main/resources/
 │   ├── application.properties
-│   └── db/migration/   # Flyway-миграции (V1–V7)
+│   └── db/migration/   # Flyway-миграции (V1–V8)
 ├── src/test/java/      # unit, @QuarkusTest, E2E, тесты конкурентности
 ├── docs/adr/           # архитектурные решения
 ├── loadtest/           # k6-сценарии и их README

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.config.LoginThrottleConfig;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
+import ru.zeker.keymaster.service.LoginNormalizer;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -198,7 +199,7 @@ class LoginThrottleTest {
 
         KeyMasterException exception = assertThrows(
                 KeyMasterException.class,
-                () -> throttle.acquire(IP, "a".repeat(33))
+                () -> throttle.acquire(IP, "a".repeat(LoginNormalizer.MAX_LENGTH + 1))
         );
 
         assertEquals(ErrorCode.INVALID_CREDENTIALS, exception.getCode());
