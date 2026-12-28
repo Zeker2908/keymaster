@@ -10,12 +10,14 @@ import ru.zeker.keymaster.admin.view.DelegationGroupView;
 import ru.zeker.keymaster.admin.view.DelegationView;
 import ru.zeker.keymaster.admin.view.RoleRuleView;
 import ru.zeker.keymaster.admin.view.RoleView;
+import ru.zeker.keymaster.admin.view.RuleReminderView;
 import ru.zeker.keymaster.config.SigningConfig;
 import ru.zeker.keymaster.domain.Algorithm;
 import ru.zeker.keymaster.domain.AuditAction;
 import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.PrincipalResponse;
+import ru.zeker.keymaster.dto.response.RoleResponse;
 import ru.zeker.keymaster.dto.response.SigningKeyResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -28,7 +30,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class AdminPageResource {
@@ -137,11 +141,18 @@ public class AdminPageResource {
             return;
         }
 
-        Uni<Void> render = principals.getPrincipalById(id).flatMap(principal ->
-                queries.listRoles().flatMap(roles -> {
-                    boolean user = principal.kind() == PrincipalKind.USER;
-                    List<RoleView> availableRoles = roles.stream()
-                            .filter(role -> user ? !role.account() : !role.protectedRole())
+        Uni<Void> render = principals.getPrincipalById(id).flatMap(principal -> {
+            boolean user = principal.kind() == PrincipalKind.USER;
+            return queries.listRoles().flatMap(roles -> {
+                List<RoleView> availableRoles = roles.stream()
+                        .filter(role -> user ? !role.account() : !role.protectedRole())
+                        .toList();
+                Set<String> principalRoleNames = principal.roles().stream()
+                        .map(RoleResponse::name)
+                        .collect(Collectors.toSet());
+                return queries.delegationRuleReminders().flatMap(reminders -> {
+                    List<RuleReminderView> ruleReminders = reminders.stream()
+                            .filter(reminder -> principalRoleNames.contains(reminder.role()))
                             .toList();
                     Map<String, Object> data = base(
                             user ? "users" : "clients",
@@ -152,28 +163,34 @@ public class AdminPageResource {
                     data.put("isUser", user);
                     data.put("kind", user ? "users" : "clients");
                     data.put("availableRoles", availableRoles);
+                    data.put("ruleReminders", ruleReminders);
                     data.put("backUrl", user ? "/admin/users" : "/admin/clients");
                     data.put("backLabel", user ? "Back to users" : "Back to API clients");
                     return http.renderPage(ctx, "admin/principal-detail", data);
-                }));
+                });
+            });
+        });
 
         http.execute(ctx, render);
     }
 
     public void rolesPage(RoutingContext ctx) {
         Uni<Void> render = queries.listRoles().flatMap(roles ->
-                queries.listDelegations().flatMap(delegations -> {
-                    Map<String, Object> data = base(
-                            "roles",
-                            "Roles & Delegations",
-                            "Define roles, inspect grants and control who can delegate access"
-                    );
-                    data.put("roles", roles);
-                    data.put("delegations", delegations);
-                    data.put("delegationGroups", groups(delegations));
-                    data.put("delegationRoles", roles.stream().filter(role -> !role.protectedRole()).toList());
-                    return http.renderPage(ctx, "admin/roles", data);
-                }));
+                queries.listDelegations().flatMap(delegations ->
+                        queries.delegationRuleReminders().flatMap(ruleReminders -> {
+                            Map<String, Object> data = base(
+                                    "roles",
+                                    "Roles & Delegations",
+                                    "Define roles, inspect grants and control who can delegate access"
+                            );
+                            data.put("roles", roles);
+                            data.put("delegations", delegations);
+                            data.put("delegationRuleReminders", ruleReminders);
+                            data.put("delegationGroups", groups(delegations));
+                            data.put("delegationRoles",
+                                    roles.stream().filter(role -> !role.protectedRole()).toList());
+                            return http.renderPage(ctx, "admin/roles", data);
+                        })));
 
         http.execute(ctx, render);
     }

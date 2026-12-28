@@ -17,6 +17,7 @@ class OpenApiTest {
                 .then().statusCode(200)
                 .body("openapi", notNullValue())
                 .body("info.title", equalTo("Keymaster API"))
+                .body("info.version", equalTo("1.5.0"))
                 .body("paths.'/api/keymaster/v1/auth/web/login'", notNullValue())
                 .body("components.securitySchemes.bearer.scheme", equalTo("bearer"));
     }

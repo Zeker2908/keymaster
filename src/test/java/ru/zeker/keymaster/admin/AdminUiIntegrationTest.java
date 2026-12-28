@@ -86,6 +86,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         assertTrue(html.contains("Users"));
         assertTrue(html.contains("API clients"));
         assertTrue(html.contains("KeyMaster"));
+        assertTrue(html.contains("v1.5.0"));
         assertFalse(html.contains("accessToken"));
         assertFalse(html.contains("refreshToken"));
         assertFalse(html.contains(sessionId));
@@ -106,41 +107,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void firstLoginPromptsPasswordChangeOnlyOnce() {
-        String login = uniqueLogin();
-        Response created = createUser(login, List.of("admin"));
-        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
-        try {
-            Response firstLogin = postLogin(login, VALID_PASSWORD);
-            firstLogin.then().statusCode(303);
-            String session = sessionFromCookie(firstLogin.getHeader("Set-Cookie"));
-            assertNotNull(session);
-
-            Response dashboard = getPage("/admin", session);
-            dashboard.then().statusCode(200);
-            String html = dashboard.asString();
-            assertTrue(html.contains("data-modal=\"change-password\""));
-            assertTrue(html.contains("data-modal-auto-open"));
-            assertTrue(html.contains("Change administrator password"));
-
-            Response sameSession = getPage("/admin", session);
-            sameSession.then().statusCode(200);
-            assertFalse(sameSession.asString().contains("data-modal-auto-open"));
-
-            Response secondLogin = postLogin(login, VALID_PASSWORD);
-            secondLogin.then().statusCode(303);
-            String secondSession = sessionFromCookie(secondLogin.getHeader("Set-Cookie"));
-            assertNotNull(secondSession);
-            Response secondDashboard = getPage("/admin", secondSession);
-            secondDashboard.then().statusCode(200);
-            assertFalse(secondDashboard.asString().contains("data-modal-auto-open"));
-        } finally {
-            cleanupPrincipal(userId);
-        }
-    }
-
-    @Test
-    void firstLoginPasswordChangeValidatesUpdatesPasswordRevokesSessionsAndAudits() throws Throwable {
+    void passwordChangeValidatesUpdatesPasswordRevokesSessionsAndAudits() throws Throwable {
         String login = uniqueLogin();
         String newPassword = TestPasswords.strong();
         Response created = createUser(login, List.of("admin"));
@@ -150,7 +117,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
             String oldRefreshToken = sessionStore.find(session).orElseThrow().refreshToken();
             Response dashboard = getPage("/admin", session);
             dashboard.then().statusCode(200);
-            assertTrue(dashboard.asString().contains("data-modal-auto-open"));
+            assertFalse(dashboard.asString().contains("data-modal-auto-open"));
             String csrf = csrfFrom(dashboard.asString());
             assertNotNull(csrf);
 
@@ -220,7 +187,6 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
             assertNotNull(newSession);
             Response newDashboard = getPage("/admin", newSession);
             newDashboard.then().statusCode(200);
-            assertFalse(newDashboard.asString().contains("data-modal-auto-open"));
         } finally {
             cleanupPrincipal(userId);
         }
@@ -835,6 +801,88 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                       AND (m.name = $1 OR a.name = $1 OR m.name = $2 OR a.name = $2)
                     """)
                     .execute(io.vertx.mutiny.sqlclient.Tuple.of(manager, assignable))
+                    .await().atMost(TIMEOUT);
+        }
+    }
+
+    @Test
+    void delegationRuleReminderGuidesOperatorToExplicitGatewayRules() {
+        String sessionId = loginAndSession();
+        String manager = "ui-mgr-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String assignable = "ui-asg-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String clientLogin = uniqueClientId();
+        createRole(manager).then().statusCode(201);
+        createRole(assignable).then().statusCode(201);
+        adminRequest()
+                .when()
+                .put("/v1/admin/roles/{manager}/delegations/{assignable}", manager, assignable)
+                .then()
+                .statusCode(204);
+        Response client = postClient(clientLogin, List.of(manager));
+        String clientId = client.jsonPath().getString("id");
+
+        try {
+            Response roles = getPage("/admin/roles", sessionId);
+            roles.then().statusCode(200);
+            String rolesHtml = roles.asString();
+            assertTrue(rolesHtml.contains("data-rule-reminder"));
+            assertTrue(rolesHtml.contains("Delegated user management needs explicit gateway rules"));
+            assertTrue(rolesHtml.contains(manager));
+            assertTrue(rolesHtml.contains("POST /api/keymaster/v1/admin/users"));
+            assertTrue(rolesHtml.contains("PUT /api/keymaster/v1/admin/users/{id}/password"));
+            assertTrue(rolesHtml.contains("/admin/rules?role=" + manager + "&amp;roleService=keymaster"));
+
+            Response clientPage = getPage("/admin/principals/" + clientId, sessionId);
+            clientPage.then().statusCode(200);
+            assertTrue(clientPage.asString().contains("Manager role is missing gateway rules"));
+            assertTrue(clientPage.asString().contains("PUT /api/keymaster/v1/admin/users/{id}/password"));
+
+            Response clients = getPage("/admin/clients", sessionId);
+            clients.then().statusCode(200);
+            assertTrue(clients.asString().contains("Delegated user management is not granted automatically"));
+            assertTrue(clients.asString().contains(
+                    "PUT /api/keymaster/v1/admin/users/&#123;id&#125;/password"));
+
+            adminRequest()
+                    .contentType(io.restassured.http.ContentType.JSON)
+                    .body(Map.of(
+                            "service", "keymaster",
+                            "method", "POST",
+                            "path", "/api/keymaster/v1/admin/users"
+                    ))
+                    .when()
+                    .post("/v1/admin/roles/{role}/rules", manager)
+                    .then()
+                    .statusCode(201);
+
+            String afterOneRule = getPage("/admin/roles", sessionId).asString();
+            assertTrue(afterOneRule.contains("data-rule-reminder"));
+            assertTrue(afterOneRule.contains("PUT /api/keymaster/v1/admin/users/{id}/password"));
+            assertFalse(afterOneRule.contains("POST /api/keymaster/v1/admin/users"));
+
+            adminRequest()
+                    .contentType(io.restassured.http.ContentType.JSON)
+                    .body(Map.of(
+                            "service", "keymaster",
+                            "method", "PUT",
+                            "path", "/api/keymaster/v1/admin/users/{id}/password"
+                    ))
+                    .when()
+                    .post("/v1/admin/roles/{role}/rules", manager)
+                    .then()
+                    .statusCode(201);
+
+            assertFalse(getPage("/admin/roles", sessionId).asString().contains("data-rule-reminder"));
+            assertFalse(getPage("/admin/principals/" + clientId, sessionId).asString()
+                    .contains("data-rule-reminder"));
+        } finally {
+            pool.preparedQuery("""
+                            DELETE FROM keymaster.role_rule rr
+                            USING keymaster.role r
+                            WHERE rr.role_id = r.id
+                              AND r.name = $1
+                            """)
+                    .execute(io.vertx.mutiny.sqlclient.Tuple.of(manager))
                     .await().atMost(TIMEOUT);
         }
     }

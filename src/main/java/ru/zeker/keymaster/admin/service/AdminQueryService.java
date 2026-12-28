@@ -8,13 +8,17 @@ import ru.zeker.keymaster.admin.view.DashboardView;
 import ru.zeker.keymaster.admin.view.DelegationView;
 import ru.zeker.keymaster.admin.view.RoleRuleView;
 import ru.zeker.keymaster.admin.view.RoleView;
+import ru.zeker.keymaster.admin.view.RuleReminderView;
 import ru.zeker.keymaster.domain.PrincipalKind;
 import ru.zeker.keymaster.domain.PrincipalStatus;
 import ru.zeker.keymaster.domain.entity.AuditLog;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.domain.entity.RoleDelegation;
+import ru.zeker.keymaster.domain.entity.RoleRule;
 import ru.zeker.keymaster.domain.key.KeyState;
 import ru.zeker.keymaster.domain.key.SigningKeyView;
+import ru.zeker.keymaster.domain.rules.RuleEndpoint;
+import ru.zeker.keymaster.domain.rules.StoredRules;
 import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.PrincipalResponse;
 import ru.zeker.keymaster.repository.AuditRepository;
@@ -26,12 +30,24 @@ import ru.zeker.keymaster.repository.RoleRuleRepository;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.key.SigningKeyService;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @ApplicationScoped
 public class AdminQueryService {
+
+    private static final List<RuleEndpoint> DELEGATED_USER_MANAGEMENT_RULES = List.of(
+            RuleEndpoint.parse("keymaster", "POST", "/api/keymaster/v1/admin/users"),
+            RuleEndpoint.parse("keymaster", "PUT", "/api/keymaster/v1/admin/users/{id}/password")
+    );
 
     private final PrincipalService principalService;
     private final PrincipalRepository principals;
@@ -155,6 +171,51 @@ public class AdminQueryService {
     public Uni<List<DelegationView>> listDelegations() {
         return inSession(() -> delegations.findAllOrdered()
                 .map(list -> list.stream().map(this::toDelegationView).toList()));
+    }
+
+    public Uni<List<RuleReminderView>> delegationRuleReminders() {
+        return inSession(() -> delegations.findAllOrdered()
+                .chain(delegationList -> roleRules.findAllForRules()
+                        .map(ruleList -> buildRuleReminders(delegationList, ruleList))));
+    }
+
+    private static List<RuleReminderView> buildRuleReminders(
+            List<RoleDelegation> delegationList,
+            List<RoleRule> ruleList
+    ) {
+        if (delegationList.isEmpty()) {
+            return List.of();
+        }
+
+        Set<String> managers = new LinkedHashSet<>();
+        for (RoleDelegation delegation : delegationList) {
+            managers.add(delegation.getManagerRole().getName());
+        }
+
+        Map<String, List<RuleEndpoint>> rulesByRole = new HashMap<>();
+        for (RoleRule rule : ruleList) {
+            rulesByRole.computeIfAbsent(rule.getRole().getName(), ignored -> new ArrayList<>())
+                    .add(StoredRules.endpoint(rule.getService(), rule.getMethod(), rule.getPath()));
+        }
+
+        List<RuleReminderView> reminders = new ArrayList<>();
+        for (String manager : managers) {
+            List<RuleEndpoint> existing = rulesByRole.getOrDefault(manager, List.of());
+            List<String> missing = DELEGATED_USER_MANAGEMENT_RULES.stream()
+                    .filter(required -> existing.stream().noneMatch(rule -> rule.matches(
+                            required.method().value(), required.path().value())))
+                    .map(required -> required.method().value() + " " + required.path().value())
+                    .toList();
+            if (!missing.isEmpty()) {
+                reminders.add(new RuleReminderView(
+                        manager,
+                        missing,
+                        "/admin/rules?role=" + URLEncoder.encode(manager, StandardCharsets.UTF_8)
+                                + "&roleService=keymaster"
+                ));
+            }
+        }
+        return reminders;
     }
 
     public Uni<PageResponse<AuditLogView>> searchAudit(

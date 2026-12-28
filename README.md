@@ -195,7 +195,7 @@ java -jar target/quarkus-app/quarkus-run.jar
 - **Параметры:** `ADMIN_UI_SESSION_TTL` (`PT12H`), `ADMIN_UI_MAX_SESSIONS` (`1000`), `ADMIN_UI_CLEANUP_INTERVAL` (`PT1M`), `ADMIN_UI_ACCESS_REFRESH_LEEWAY` (`PT1M`), `ADMIN_UI_COOKIE_NAME` (`__Host-km_admin`).
 - **HTTPS:** cookie имеет флаг `Secure`. Listener отдаёт HTTP на loopback, поэтому для доступа из браузера публикуйте его через TLS reverse proxy: прокси должен сохранять `Host` и передавать `X-Forwarded-Proto: https` (Origin/Referer проверяются по `Host` и этой схеме).
 - **Разделы:** Dashboard, Users, API Clients, Roles & Delegations, Access Rules, Signing Keys, Audit Log. Все изменения идут через существующие сервисы KeyMaster, а действия администратора пишутся в append-only аудит.
-- **Первый вход:** при первом входе администратора в Admin UI показывается одноразовое предложение сменить пароль (флаг живёт в памяти процесса, как и сессии, — без отдельной колонки в БД). Его можно отложить; сменить пароль также можно из меню пользователя, после чего все сессии отзываются и требуется повторный вход.
+- **Смена пароля:** доступна из меню пользователя; после смены пароля все сессии отзываются и требуется повторный вход.
 
 ## Docker и Docker Compose
 
@@ -212,7 +212,7 @@ docker build -t keymaster:local .
 
 ### Docker Hub
 
-Готовый образ уже опубликован на Docker Hub под именем **`zeker2908/keymaster`** (тег `latest` и версии, например `1.0.0`). Его можно использовать вместо локальной сборки:
+Готовый образ уже опубликован на Docker Hub под именем **`zeker2908/keymaster`** (тег `latest` и версии, например `1.5.0`). Его можно использовать вместо локальной сборки:
 
 ```bash
 docker pull zeker2908/keymaster:latest

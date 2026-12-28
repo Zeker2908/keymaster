@@ -103,11 +103,6 @@ class AdminSessionStoreTest {
         assertTrue(session.isExpired(NOW.plusSeconds(1200)));
         assertFalse(session.toString().contains("new-refresh"));
         assertFalse(session.toString().contains("new-access"));
-
-        assertFalse(session.consumePasswordChangePrompt());
-        session.markPasswordChangePromptPending();
-        assertTrue(session.consumePasswordChangePrompt());
-        assertFalse(session.consumePasswordChangePrompt());
     }
 
     private static AdminSessionStore store(MutableClock clock, int maxSessions) {

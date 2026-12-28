@@ -118,13 +118,13 @@
     </div>
   </div>
 
-  <div class="modal-overlay hidden" data-modal="change-password"{#if showPasswordPrompt} data-modal-auto-open{/if} role="dialog" aria-modal="true" aria-labelledby="change-password-title" aria-hidden="true">
+  <div class="modal-overlay hidden" data-modal="change-password" role="dialog" aria-modal="true" aria-labelledby="change-password-title" aria-hidden="true">
     <form class="modal-panel" hx-post="/admin/change-password" hx-swap="none">
       <input type="hidden" name="csrf" value="{csrfToken}">
       <div class="modal-header">
         <div>
           <h2 class="modal-title" id="change-password-title">Change administrator password</h2>
-          <p class="modal-description">{#if showPasswordPrompt}This is your first sign-in with this administrator account. {/if}We recommend using a unique password that is not shared with any other account.</p>
+          <p class="modal-description">We recommend using a unique password that is not shared with any other account.</p>
         </div>
         <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
       </div>
@@ -145,7 +145,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" data-modal-close>Not now</button>
+        <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
         <button type="submit" class="btn btn-primary"><i data-lucide="key-round"></i><span>Update password</span></button>
       </div>
     </form>

@@ -26,9 +26,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @ApplicationScoped
@@ -41,8 +38,6 @@ public class AdminSessionService {
     private final RefreshConfig refreshConfig;
     private final AdminUiConfig config;
     private final Clock clock;
-    // UI-only onboarding state, kept in memory like sessions rather than polluting the schema.
-    private final Set<UUID> passwordChangePromptSeen = ConcurrentHashMap.newKeySet();
 
     public AdminSessionService(
             AdminSessionStore store,
@@ -144,10 +139,6 @@ public class AdminSessionService {
                     .chain(() -> Uni.createFrom().failure(
                             new KeyMasterException(ErrorCode.SERVICE_OVERLOADED)));
         }
-        if (passwordChangePromptSeen.add(subject.userId())) {
-            session.markPasswordChangePromptPending();
-        }
-
         log.info("Admin UI session created: userId={}", subject.userId());
         return Uni.createFrom().item(new CreatedSession(rawSessionId, session));
     }

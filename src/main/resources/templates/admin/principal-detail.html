@@ -25,6 +25,31 @@
   </div>
 </div>
 
+{#if !ruleReminders.isEmpty}
+<section class="warn-box mb-5" role="note" data-rule-reminder>
+  <div class="flex items-start gap-2.5">
+    <i data-lucide="alert-triangle" class="mt-0.5 shrink-0"></i>
+    <div class="space-y-2">
+      <p><span class="font-semibold">Manager role is missing gateway rules for delegated user management.</span>
+        Requests through the gateway to create users or reset their passwords will be denied until the rules are added.</p>
+      <div class="space-y-1.5">
+        {#for reminder in ruleReminders}
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="role-chip">{reminder.role}</span>
+            <span>missing:</span>
+            {#for rule in reminder.missingRules}
+              <code class="rounded bg-slate-950/40 px-1.5 py-0.5 font-mono text-[11px]">{rule}</code>
+            {/for}
+            <a href="{reminder.rulesUrl}" class="font-medium underline underline-offset-2 hover:text-cyan-200">Open access rules</a>
+          </div>
+        {/for}
+      </div>
+      <p>Add them on Access Rules for <span class="font-mono">service=keymaster</span>. Backend delegation checks still apply to every operation.</p>
+    </div>
+  </div>
+</section>
+{/if}
+
 <div class="grid gap-5 lg:grid-cols-3 2xl:grid-cols-4">
   <section class="card lg:col-span-2">
     <div class="card-header">

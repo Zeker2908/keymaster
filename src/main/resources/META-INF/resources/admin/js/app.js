@@ -230,10 +230,6 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     initIcons();
-    var autoModal = document.querySelector('[data-modal-auto-open]');
-    if (autoModal) {
-      openModal(autoModal.getAttribute('data-modal'));
-    }
     var type = document.body.getAttribute('data-flash-type');
     var message = document.body.getAttribute('data-flash-message');
     if (type && message) {

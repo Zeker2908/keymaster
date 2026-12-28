@@ -125,6 +125,18 @@
           </div>
         {/if}
         <p class="field-help">Protected system roles cannot be assigned to API clients.</p>
+        <div class="info-box mt-3 space-y-1.5" role="note">
+          <p><span class="font-medium">Delegated user management is not granted automatically.</span></p>
+          <p>To let this client create users or reset their passwords through the gateway, add explicit rules for <span class="font-mono">service=keymaster</span> on
+            <a href="/admin/rules" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">Access Rules</a>:</p>
+          <ul class="ml-4 list-disc space-y-0.5 font-mono text-[11px]">
+            <li>POST /api/keymaster/v1/admin/users</li>
+            <li>PUT /api/keymaster/v1/admin/users/&#123;id&#125;/password</li>
+          </ul>
+          <p>Configure role delegations separately on
+            <a href="/admin/roles" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">Roles &amp; Delegations</a>.
+            The backend still enforces delegated roles for every operation.</p>
+        </div>
       </div>
     </div>
     <div class="modal-footer">

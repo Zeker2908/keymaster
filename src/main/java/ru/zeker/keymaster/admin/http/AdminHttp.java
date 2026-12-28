@@ -49,7 +49,7 @@ public class AdminHttp {
             Engine engine,
             ObjectMapper objectMapper,
             AdminUiConfig config,
-            @ConfigProperty(name = "quarkus.application.version", defaultValue = "1.0.0-SNAPSHOT")
+            @ConfigProperty(name = "quarkus.application.version")
             String appVersion
     ) {
         this.engine = engine;
@@ -64,7 +64,6 @@ public class AdminHttp {
         data.put("hasFlash", flash != null);
         data.put("flashType", flash == null ? "" : flash.type());
         data.put("flashMessage", flash == null ? "" : flash.message());
-        data.putIfAbsent("showPasswordPrompt", session != null && session.consumePasswordChangePrompt());
         return render(ctx, template, enrich(ctx, data));
     }
 
