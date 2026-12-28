@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Error · KeyMaster Admin</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/admin/assets/css/admin.css">
+  <script src="/admin/assets/js/lucide.min.js" defer></script>
+  <script src="/admin/assets/js/app.js" defer></script>
+</head>
+<body class="login-page" data-flash-type="" data-flash-message="">
+  <main class="login-card">
+    <div class="mb-6 flex items-center gap-3">
+      <span class="brand-mark"><i data-lucide="shield-alert"></i></span>
+      <div>
+        <p class="text-base font-semibold tracking-tight text-slate-50">KeyMaster Admin</p>
+        <p class="text-xs text-slate-500">Request could not be completed</p>
+      </div>
+    </div>
+
+    <p class="font-mono text-5xl font-semibold tracking-tight text-cyan-300">{errorStatus}</p>
+    <h1 class="mt-3 text-lg font-semibold text-slate-50">{errorMessage}</h1>
+    <p class="mt-2 text-sm leading-relaxed text-slate-400">The operation was rejected or the resource is unavailable.</p>
+
+    <div class="mt-7 flex flex-wrap gap-2">
+      <a href="/admin" class="btn btn-primary"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+      <a href="/login" class="btn btn-secondary"><i data-lucide="log-in"></i><span>Sign in</span></a>
+    </div>
+  </main>
+</body>
+</html>

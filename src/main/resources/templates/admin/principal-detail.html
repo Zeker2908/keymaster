@@ -1,0 +1,170 @@
+{#include admin/base}
+{#title}{principal.login} · KeyMaster Admin{/title}
+{#content}
+<div class="mb-5">
+  <a href="{backUrl}" class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-cyan-300">
+    <i data-lucide="arrow-left"></i><span>{backLabel}</span>
+  </a>
+</div>
+
+<div class="page-header">
+  <div class="flex items-start gap-4">
+    <span class="avatar h-12 w-12 text-sm">{ui:initials(principal.login)}</span>
+    <div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="page-title">{principal.login}</h1>
+        {#if principal.status.name == 'ACTIVE'}
+          <span class="badge badge-green">Active</span>
+        {#else}
+          <span class="badge badge-red">Disabled</span>
+        {/if}
+        <span class="badge badge-slate">{#if isUser}User{#else}API client{/if}</span>
+      </div>
+      <p class="page-subtitle font-mono">{principal.id}</p>
+    </div>
+  </div>
+</div>
+
+<div class="grid gap-5 lg:grid-cols-3 2xl:grid-cols-4">
+  <section class="card lg:col-span-2">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title"><i data-lucide="fingerprint"></i><span>Identity</span></h2>
+        <p class="card-subtitle">Principal metadata and assigned roles</p>
+      </div>
+    </div>
+    <div class="card-body space-y-5">
+      <dl class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <dt class="label">Login / Client ID</dt>
+          <dd class="text-sm text-slate-100">{principal.login}</dd>
+        </div>
+        <div>
+          <dt class="label">Principal ID</dt>
+          <dd class="mono break-all text-slate-300">{principal.id}</dd>
+        </div>
+        <div>
+          <dt class="label">Kind</dt>
+          <dd class="text-sm text-slate-300">{principal.kind.name}</dd>
+        </div>
+        <div>
+          <dt class="label">Created</dt>
+          <dd class="mono text-slate-300">{ui:dateTime(principal.createdAt)}</dd>
+        </div>
+      </dl>
+
+      <div>
+        <h3 class="label">Assigned roles</h3>
+        {#if principal.roles.isEmpty}
+          <div class="warn-box">This principal has no roles assigned.</div>
+        {#else}
+          <ul class="space-y-2">
+            {#for role in principal.roles}
+              <li class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2">
+                <span class="role-chip">{role.name}</span>
+                {#if role.name != 'account'}
+                  <form hx-post="/admin/principals/{principal.id}/roles/revoke" hx-confirm="Revoke role '{role.name}' from this principal?">
+                    <input type="hidden" name="csrf" value="{csrfToken}">
+                    <input type="hidden" name="role" value="{role.name}">
+                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="x"></i><span>Revoke</span></button>
+                  </form>
+                {#else}
+                  <span class="text-[11px] text-slate-500">automatic</span>
+                {/if}
+              </li>
+            {/for}
+          </ul>
+        {/if}
+      </div>
+    </div>
+  </section>
+
+  <div class="space-y-5">
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title"><i data-lucide="shield-plus"></i><span>Assign role</span></h2>
+      </div>
+      <div class="card-body">
+        {#if availableRoles.isEmpty}
+          <p class="text-sm text-slate-500">No assignable roles are available.</p>
+        {#else}
+          <form hx-post="/admin/principals/{principal.id}/roles/assign" class="space-y-3">
+            <input type="hidden" name="csrf" value="{csrfToken}">
+            <div>
+              <label for="assign-role" class="label">Role</label>
+              <select id="assign-role" name="role" class="select" required>
+                <option value="" disabled selected>Select a role…</option>
+                {#for role in availableRoles}
+                  <option value="{role.name}">{role.name}{#if role.description} — {role.description}{/if}</option>
+                {/for}
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary w-full"><i data-lucide="plus"></i><span>Assign role</span></button>
+          </form>
+        {/if}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title"><i data-lucide="settings"></i><span>Account controls</span></h2>
+      </div>
+      <div class="card-body space-y-3">
+        {#if principal.status.name == 'ACTIVE'}
+          <form hx-post="/admin/principals/{principal.id}/disable" hx-confirm="Block this principal? Existing access and refresh tokens will be revoked.">
+            <input type="hidden" name="csrf" value="{csrfToken}">
+            <button type="submit" class="btn btn-danger w-full"><i data-lucide="ban"></i><span>Block access</span></button>
+          </form>
+        {#else}
+          <form hx-post="/admin/principals/{principal.id}/enable" hx-confirm="Unblock this principal and restore access?">
+            <input type="hidden" name="csrf" value="{csrfToken}">
+            <button type="submit" class="btn btn-secondary w-full"><i data-lucide="user-check"></i><span>Unblock access</span></button>
+          </form>
+        {/if}
+
+        {#if isUser}
+          <button type="button" class="btn btn-secondary w-full" data-modal-open="reset-password">
+            <i data-lucide="key"></i><span>Reset password</span>
+          </button>
+          <p class="text-[11px] leading-relaxed text-slate-500">Resetting a password revokes all existing sessions for this user.</p>
+        {#else}
+          <form hx-post="/admin/clients/{principal.id}/rotate-secret" hx-target="#modal-root" hx-swap="innerHTML"
+                hx-confirm="Rotate this client secret? The previous secret stops working immediately.">
+            <input type="hidden" name="csrf" value="{csrfToken}">
+            <button type="submit" class="btn btn-secondary w-full"><i data-lucide="rotate-cw"></i><span>Rotate client secret</span></button>
+          </form>
+          <p class="text-[11px] leading-relaxed text-slate-500">The new secret is displayed once and never stored in plaintext.</p>
+        {/if}
+      </div>
+    </section>
+  </div>
+</div>
+
+{#if isUser}
+<div class="modal-overlay hidden" data-modal="reset-password" role="dialog" aria-modal="true" aria-labelledby="reset-password-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="/admin/principals/{principal.id}/reset-password"
+        hx-confirm="Reset password for '{principal.login}'? All existing sessions will be revoked.">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="reset-password-title">Reset password</h2>
+        <p class="modal-description">Set a new password for <span class="font-medium text-slate-200">{principal.login}</span>.</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="new-password" class="label">New password</label>
+        <input id="new-password" name="newPassword" type="password" class="input" required maxlength="128" autocomplete="new-password">
+        <p class="field-help">The password must satisfy the configured policy. Existing sessions are revoked.</p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn-danger"><i data-lucide="key"></i><span>Reset password</span></button>
+    </div>
+  </form>
+</div>
+{/if}
+{/content}
+{/include}

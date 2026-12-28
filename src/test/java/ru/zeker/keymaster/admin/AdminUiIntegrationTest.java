@@ -1,0 +1,1036 @@
+package ru.zeker.keymaster.admin;
+
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.TestProfile;
+import io.quarkus.vertx.VertxContextSupport;
+import io.restassured.response.Response;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import ru.zeker.keymaster.IntegrationTestBase;
+import ru.zeker.keymaster.TestPasswords;
+import ru.zeker.keymaster.admin.session.AdminSession;
+import ru.zeker.keymaster.admin.session.AdminSessionStore;
+import ru.zeker.keymaster.domain.Algorithm;
+import ru.zeker.keymaster.service.AuthService;
+import ru.zeker.keymaster.service.key.SigningKeyService;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@QuarkusTest
+@TestProfile(AdminUiTestProfile.class)
+class AdminUiIntegrationTest extends IntegrationTestBase {
+
+    private static final String ORIGIN = AdminUiTestProfile.ORIGIN;
+    private static final String COOKIE_NAME = AdminUiTestProfile.COOKIE_NAME;
+    private static final String COOKIE_HEADER = COOKIE_NAME + "=";
+    private static final Pattern SESSION_COOKIE =
+            Pattern.compile(Pattern.quote(COOKIE_NAME) + "=([A-Za-z0-9_-]{43})");
+    private static final Pattern CSRF_INPUT =
+            Pattern.compile("name=\"csrf\" value=\"([^\"]+)\"");
+
+    @Inject
+    SigningKeyService signingKeys;
+
+    @Inject
+    AdminSessionStore sessionStore;
+
+    @Inject
+    AuthService authService;
+
+    @BeforeEach
+    void ensureSigningKey() throws Throwable {
+        VertxContextSupport.subscribeAndAwait(
+                () -> signingKeys.ensureInitialKey(Algorithm.RS256, Instant.now())
+                        .ifNoItem()
+                        .after(TIMEOUT)
+                        .fail());
+        sessionStore.clear();
+    }
+
+    @Test
+    void loginCreatesHardenedSessionAndRendersDashboard() {
+        Response login = postLogin(AdminUiTestProfile.ADMIN_LOGIN, AdminUiTestProfile.ADMIN_PASSWORD);
+
+        login.then().statusCode(303);
+        assertEquals("/admin", login.getHeader("Location"));
+        String setCookie = login.getHeader("Set-Cookie");
+        assertNotNull(setCookie);
+        assertTrue(setCookie.contains(COOKIE_NAME + "="));
+        assertTrue(setCookie.contains("Path=/"));
+        assertTrue(setCookie.contains("HttpOnly"));
+        assertTrue(setCookie.contains("Secure"));
+        assertTrue(setCookie.contains("SameSite=Strict"));
+        assertFalse(setCookie.contains("Domain="));
+
+        String sessionId = sessionFromCookie(setCookie);
+        assertNotNull(sessionId);
+        assertEquals(43, sessionId.length());
+
+        Response page = getPage("/admin", sessionId);
+        page.then().statusCode(200);
+        String html = page.asString();
+        assertTrue(html.contains("Dashboard"));
+        assertTrue(html.contains("Users"));
+        assertTrue(html.contains("API clients"));
+        assertTrue(html.contains("KeyMaster"));
+        assertFalse(html.contains("accessToken"));
+        assertFalse(html.contains("refreshToken"));
+        assertFalse(html.contains(sessionId));
+        assertFalse(html.contains(AdminUiTestProfile.ADMIN_PASSWORD));
+        assertTrue(html.contains("data-modal=\"change-password\""));
+        assertTrue(html.contains("data-form-error"));
+        assertTrue(html.contains("\"includeIndicatorStyles\":false"));
+        int appScript = html.indexOf("/admin/assets/js/app.js");
+        int alpineScript = html.indexOf("/admin/assets/js/alpine-csp.min.js");
+        int lucideScript = html.indexOf("/admin/assets/js/lucide.min.js");
+        assertTrue(appScript > 0 && alpineScript > appScript && lucideScript > alpineScript,
+                "Alpine must initialize after app.js registers its CSP components");
+
+        String csrf = csrfFrom(html);
+        assertNotNull(csrf);
+        assertEquals(43, csrf.length());
+        assertNotEquals(sessionId, csrf);
+    }
+
+    @Test
+    void firstLoginPromptsPasswordChangeOnlyOnce() {
+        String login = uniqueLogin();
+        Response created = createUser(login, List.of("admin"));
+        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
+        try {
+            Response firstLogin = postLogin(login, VALID_PASSWORD);
+            firstLogin.then().statusCode(303);
+            String session = sessionFromCookie(firstLogin.getHeader("Set-Cookie"));
+            assertNotNull(session);
+
+            Response dashboard = getPage("/admin", session);
+            dashboard.then().statusCode(200);
+            String html = dashboard.asString();
+            assertTrue(html.contains("data-modal=\"change-password\""));
+            assertTrue(html.contains("data-modal-auto-open"));
+            assertTrue(html.contains("Change administrator password"));
+
+            Response sameSession = getPage("/admin", session);
+            sameSession.then().statusCode(200);
+            assertFalse(sameSession.asString().contains("data-modal-auto-open"));
+
+            Response secondLogin = postLogin(login, VALID_PASSWORD);
+            secondLogin.then().statusCode(303);
+            String secondSession = sessionFromCookie(secondLogin.getHeader("Set-Cookie"));
+            assertNotNull(secondSession);
+            Response secondDashboard = getPage("/admin", secondSession);
+            secondDashboard.then().statusCode(200);
+            assertFalse(secondDashboard.asString().contains("data-modal-auto-open"));
+        } finally {
+            cleanupPrincipal(userId);
+        }
+    }
+
+    @Test
+    void firstLoginPasswordChangeValidatesUpdatesPasswordRevokesSessionsAndAudits() throws Throwable {
+        String login = uniqueLogin();
+        String newPassword = TestPasswords.strong();
+        Response created = createUser(login, List.of("admin"));
+        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
+        try {
+            String session = loginAndSession(login, VALID_PASSWORD);
+            String oldRefreshToken = sessionStore.find(session).orElseThrow().refreshToken();
+            Response dashboard = getPage("/admin", session);
+            dashboard.then().statusCode(200);
+            assertTrue(dashboard.asString().contains("data-modal-auto-open"));
+            String csrf = csrfFrom(dashboard.asString());
+            assertNotNull(csrf);
+
+            Response mismatch = htmxPost(session, csrf, "/admin/change-password", Map.of(
+                    "currentPassword", VALID_PASSWORD,
+                    "newPassword", newPassword,
+                    "confirmPassword", newPassword + "-different"
+            ));
+            mismatch.then().statusCode(400);
+            assertTrue(mismatch.getContentType().contains("application/json"));
+            assertTrue(mismatch.asString().contains("New password and confirmation do not match"));
+
+            Response wrongCurrent = htmxPost(session, csrf, "/admin/change-password", Map.of(
+                    "currentPassword", "WrongCurrentPassword123!",
+                    "newPassword", newPassword,
+                    "confirmPassword", newPassword
+            ));
+            wrongCurrent.then().statusCode(401);
+            assertTrue(wrongCurrent.getContentType().contains("application/json"));
+            assertTrue(wrongCurrent.asString().contains("Invalid current password"));
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'credentials.changed_at'
+                      AND target_type = 'user'
+                      AND target_id = $1
+                    """, userId.toString()));
+
+            Response changed = htmxPost(session, csrf, "/admin/change-password", Map.of(
+                    "currentPassword", VALID_PASSWORD,
+                    "newPassword", newPassword,
+                    "confirmPassword", newPassword
+            ));
+            changed.then().statusCode(200);
+            assertEquals("/login?passwordChanged=1", changed.getHeader("HX-Redirect"));
+            assertNotNull(changed.getHeader("Set-Cookie"));
+            assertTrue(changed.getHeader("Set-Cookie").contains("Max-Age=0"));
+            assertTrue(sessionStore.find(session).isEmpty());
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'credentials.changed_at'
+                      AND target_type = 'user'
+                      AND target_id = $1
+                    """, userId.toString()));
+
+            java.util.concurrent.atomic.AtomicBoolean refreshed =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+            VertxContextSupport.subscribeAndAwait(() ->
+                    authService.refresh(oldRefreshToken)
+                            .onItem().invoke(() -> refreshed.set(true))
+                            .replaceWithVoid()
+                            .onFailure().recoverWithNull()
+                            .ifNoItem().after(TIMEOUT).fail());
+            assertFalse(refreshed.get(), "changing password must revoke refresh tokens");
+
+            Response notice = given().when().get(ORIGIN + "/login?passwordChanged=1");
+            notice.then().statusCode(200);
+            assertTrue(notice.asString().contains("Password changed"));
+
+            Response oldPassword = postLogin(login, VALID_PASSWORD);
+            oldPassword.then().statusCode(401);
+
+            Response newPasswordLogin = postLogin(login, newPassword);
+            newPasswordLogin.then().statusCode(303);
+            String newSession = sessionFromCookie(newPasswordLogin.getHeader("Set-Cookie"));
+            assertNotNull(newSession);
+            Response newDashboard = getPage("/admin", newSession);
+            newDashboard.then().statusCode(200);
+            assertFalse(newDashboard.asString().contains("data-modal-auto-open"));
+        } finally {
+            cleanupPrincipal(userId);
+        }
+    }
+
+    @Test
+    void loginRejectsWrongOriginAndWrongCredentials() {
+        Response badOrigin = given()
+                .redirects().follow(false)
+                .header("Origin", "http://evil.example")
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("login", AdminUiTestProfile.ADMIN_LOGIN)
+                .formParam("password", AdminUiTestProfile.ADMIN_PASSWORD)
+                .when()
+                .post(ORIGIN + "/login");
+        badOrigin.then().statusCode(403);
+        assertTrue(badOrigin.asString().contains("Invalid request origin"));
+        assertEquals(null, badOrigin.getHeader("Set-Cookie"));
+
+        Response wrongPassword = postLogin(AdminUiTestProfile.ADMIN_LOGIN, "WrongPassword123!");
+        wrongPassword.then().statusCode(401);
+        assertEquals(null, wrongPassword.getHeader("Set-Cookie"));
+
+        given().redirects().follow(false)
+                .when().get(ORIGIN + "/login")
+                .then().statusCode(200)
+                .body(org.hamcrest.Matchers.containsString("Sign in"));
+    }
+
+    @Test
+    void reverseProxyHttpsOriginIsAccepted() {
+        Response login = given()
+                .redirects().follow(false)
+                .header("Origin", "https://127.0.0.1:" + AdminUiTestProfile.PORT)
+                .header("X-Forwarded-Proto", "https")
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("login", AdminUiTestProfile.ADMIN_LOGIN)
+                .formParam("password", AdminUiTestProfile.ADMIN_PASSWORD)
+                .when()
+                .post(ORIGIN + "/login");
+        login.then().statusCode(303);
+        String sessionId = sessionFromCookie(login.getHeader("Set-Cookie"));
+        assertNotNull(sessionId);
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String role = "ui-proxy-role-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        Response created = given()
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", "https://127.0.0.1:" + AdminUiTestProfile.PORT)
+                .header("X-Forwarded-Proto", "https")
+                .header("HX-Request", "true")
+                .header("X-CSRF-Token", csrf)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("name", role)
+                .formParam("description", "Created through reverse proxy headers")
+                .when()
+                .post(ORIGIN + "/admin/roles");
+        created.then().statusCode(200);
+        assertEquals("true", created.getHeader("HX-Refresh"));
+
+        Response wrongScheme = given()
+                .redirects().follow(false)
+                .header("Origin", "http://127.0.0.1:" + AdminUiTestProfile.PORT)
+                .header("X-Forwarded-Proto", "https")
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("X-CSRF-Token", csrf)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("name", role + "-2")
+                .formParam("description", "Must be rejected")
+                .when()
+                .post(ORIGIN + "/admin/roles");
+        wrongScheme.then().statusCode(403);
+        pool.preparedQuery("DELETE FROM keymaster.role WHERE name = $1")
+                .execute(io.vertx.mutiny.sqlclient.Tuple.of(role))
+                .await().atMost(TIMEOUT);
+    }
+
+    @Test
+    void nonAdminIsDeniedAndNoSessionIsCreated() {
+        String login = uniqueLogin();
+        createUser(login, List.of());
+
+        Response response = postLogin(login, VALID_PASSWORD);
+
+        response.then().statusCode(403);
+        assertEquals(null, response.getHeader("Set-Cookie"));
+        assertTrue(response.asString().contains("Administrator role is required"));
+        assertEquals(0, sessionStore.size());
+    }
+
+    @Test
+    void unauthenticatedAndTamperedSessionsRedirectToLogin() {
+        Response noCookie = given().redirects().follow(false)
+                .when().get(ORIGIN + "/admin");
+        noCookie.then().statusCode(303);
+        assertEquals("/login", noCookie.getHeader("Location"));
+
+        Response badCookie = getPage("/admin", "A".repeat(43));
+        badCookie.then().statusCode(303);
+        assertEquals("/login", badCookie.getHeader("Location"));
+
+        Response htmx = given().redirects().follow(false)
+                .header("HX-Request", "true")
+                .header("Cookie", COOKIE_HEADER + "A".repeat(43))
+                .when().get(ORIGIN + "/admin/users/content");
+        htmx.then().statusCode(200);
+        assertEquals("/login", htmx.getHeader("HX-Redirect"));
+    }
+
+    @Test
+    void rootRedirectsBasedOnSession() {
+        given().redirects().follow(false)
+                .when().get(ORIGIN + "/")
+                .then().statusCode(302)
+                .header("Location", "/login");
+
+        String session = loginAndSession();
+        given().redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + session)
+                .when().get(ORIGIN + "/")
+                .then().statusCode(302)
+                .header("Location", "/admin");
+    }
+
+    @Test
+    void logoutRevokesSessionAndRefreshToken() throws Throwable {
+        String sessionId = loginAndSession();
+        AdminSession session = sessionStore.find(sessionId).orElseThrow();
+        String refreshToken = session.refreshToken();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+
+        Response logout = given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("csrf", csrf)
+                .when()
+                .post(ORIGIN + "/logout");
+
+        logout.then().statusCode(303);
+        assertEquals("/login", logout.getHeader("Location"));
+        String cleared = logout.getHeader("Set-Cookie");
+        assertNotNull(cleared);
+        assertTrue(cleared.contains("Max-Age=0"));
+        assertTrue(sessionStore.find(sessionId).isEmpty());
+
+        Response after = getPage("/admin", sessionId);
+        after.then().statusCode(303);
+        assertEquals("/login", after.getHeader("Location"));
+
+        java.util.concurrent.atomic.AtomicBoolean refreshed =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        VertxContextSupport.subscribeAndAwait(() ->
+                authService.refresh(refreshToken)
+                        .onItem().invoke(() -> refreshed.set(true))
+                        .replaceWithVoid()
+                        .onFailure().recoverWithNull()
+                        .ifNoItem().after(TIMEOUT).fail());
+        assertFalse(refreshed.get(), "refresh token must be revoked on logout");
+    }
+
+    @Test
+    void refreshRevocationForcesReLogin() throws Throwable {
+        String sessionId = loginAndSession();
+        AdminSession session = sessionStore.find(sessionId).orElseThrow();
+        String refreshToken = session.refreshToken();
+        VertxContextSupport.subscribeAndAwait(() ->
+                authService.logout(refreshToken)
+                        .ifNoItem().after(TIMEOUT).fail());
+
+        Thread.sleep(6500);
+        Response after = getPage("/admin", sessionId);
+        after.then().statusCode(303);
+        assertEquals("/login", after.getHeader("Location"));
+        assertTrue(after.getHeader("Set-Cookie").contains("Max-Age=0"));
+        assertTrue(sessionStore.find(sessionId).isEmpty());
+    }
+
+    @Test
+    void logoutRequiresCsrfToken() {
+        String sessionId = loginAndSession();
+        Response withoutCsrf = given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .when().post(ORIGIN + "/logout");
+        withoutCsrf.then().statusCode(403);
+        assertTrue(sessionStore.find(sessionId).isPresent());
+
+        Response badOrigin = given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", "https://evil.example")
+                .when().post(ORIGIN + "/logout");
+        badOrigin.then().statusCode(403);
+        assertTrue(sessionStore.find(sessionId).isPresent());
+    }
+
+    @Test
+    void mutationsRequireCsrfAndSameOrigin() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String role = "it-role-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+
+        Response noCsrf = given()
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("name", role)
+                .formParam("description", "Missing csrf test role")
+                .when().post(ORIGIN + "/admin/roles");
+        noCsrf.then().statusCode(403);
+        assertEquals(0L, count("SELECT count(*) AS c FROM keymaster.role WHERE name = $1", role));
+
+        Response badCsrf = given()
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("csrf", "wrong")
+                .formParam("name", role)
+                .formParam("description", "Bad csrf test role")
+                .when().post(ORIGIN + "/admin/roles");
+        badCsrf.then().statusCode(403);
+        assertEquals(0L, count("SELECT count(*) AS c FROM keymaster.role WHERE name = $1", role));
+
+        Response badOrigin = given()
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", "http://evil.example")
+                .header("HX-Request", "true")
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("csrf", csrf)
+                .formParam("name", role)
+                .formParam("description", "Bad origin test role")
+                .when().post(ORIGIN + "/admin/roles");
+        badOrigin.then().statusCode(403);
+        assertEquals("Invalid request origin", badOrigin.jsonPath().getString("message"));
+        assertEquals(0L, count("SELECT count(*) AS c FROM keymaster.role WHERE name = $1", role));
+    }
+
+    @Test
+    void htmxMutationCreatesRoleWithFlashAndAudit() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String role = "it-role-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        try {
+            Response created = htmxPost(sessionId, csrf, "/admin/roles", Map.of(
+                    "name", role,
+                    "description", "Created through Admin UI"
+            ));
+            created.then().statusCode(200);
+            assertEquals("true", created.getHeader("HX-Refresh"));
+            assertEquals(1L, count("SELECT count(*) AS c FROM keymaster.role WHERE name = $1", role));
+
+            Response reloaded = getPage("/admin/roles", sessionId);
+            reloaded.then().statusCode(200);
+            assertTrue(reloaded.asString().contains("Role created"));
+            assertTrue(reloaded.asString().contains(role));
+        } finally {
+            pool.preparedQuery("DELETE FROM keymaster.role WHERE name = $1 AND NOT EXISTS (SELECT 1 FROM keymaster.principal_role pr WHERE pr.role_id = role.id)")
+                    .execute(io.vertx.mutiny.sqlclient.Tuple.of(role))
+                    .await().atMost(TIMEOUT);
+        }
+    }
+
+    @Test
+    void htmxMutationFailureReturnsJsonError() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+
+        Response response = htmxPost(sessionId, csrf, "/admin/roles", Map.of(
+                "name", "Invalid Role Name",
+                "description", "Should fail validation"
+        ));
+
+        response.then().statusCode(400);
+        assertEquals(400, response.jsonPath().getInt("status"));
+        assertNotNull(response.jsonPath().getString("message"));
+    }
+
+    @Test
+    void concurrentRequestsCoalesceTokenRefresh() throws Exception {
+        String sessionId = loginAndSession();
+        Thread.sleep(6500);
+        AdminSession before = sessionStore.find(sessionId).orElseThrow();
+        String refreshBefore = before.refreshToken();
+        long rowsBefore = count("""
+                SELECT count(*) AS c
+                FROM keymaster.refresh_token
+                WHERE principal_id = $1
+                """, before.userId());
+
+        int requests = 6;
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(requests);
+        try {
+            var latch = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Response>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                futures.add(executor.submit(() -> {
+                    latch.await();
+                    return getPage("/admin", sessionId);
+                }));
+            }
+            latch.countDown();
+            for (var future : futures) {
+                future.get(30, java.util.concurrent.TimeUnit.SECONDS).then().statusCode(200);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        AdminSession after = sessionStore.find(sessionId).orElseThrow();
+        assertFalse(refreshBefore.equals(after.refreshToken()), "refresh token must rotate");
+        long rowsAfter = count("""
+                SELECT count(*) AS c
+                FROM keymaster.refresh_token
+                WHERE principal_id = $1
+                """, after.userId());
+        assertEquals(rowsBefore + 1, rowsAfter,
+                "all concurrent requests must share one refresh rotation");
+    }
+
+    @Test
+    void allSectionsAndFragmentsRenderWithRealData() {
+        String sessionId = loginAndSession();
+        String role = "ui-role-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        createRole(role).then().statusCode(201);
+        String userLogin = uniqueLogin();
+        Response user = createUser(userLogin, List.of(role));
+        String userId = user.jsonPath().getString("id");
+        String clientLogin = uniqueClientId();
+        Response client = postClient(clientLogin, List.of());
+        client.then().statusCode(201);
+        String clientId = client.jsonPath().getString("id");
+
+        Response dashboard = getPage("/admin", sessionId);
+        dashboard.then().statusCode(200);
+        assertTrue(dashboard.asString().contains("Dashboard"));
+        assertTrue(dashboard.asString().contains("KeyMaster"));
+
+        Response users = getPage("/admin/users?search=" + userLogin, sessionId);
+        users.then().statusCode(200);
+        assertTrue(users.asString().contains(userLogin));
+        assertTrue(users.asString().contains(role));
+        assertTrue(users.asString().contains("User"));
+
+        Response usersContent = getPage("/admin/users/content?search=" + userLogin, sessionId);
+        usersContent.then().statusCode(200);
+        assertTrue(usersContent.asString().contains(userLogin));
+        assertFalse(usersContent.asString().contains("<html"));
+
+        Response clients = getPage("/admin/clients?search=" + clientLogin, sessionId);
+        clients.then().statusCode(200);
+        assertTrue(clients.asString().contains(clientLogin));
+        assertTrue(clients.asString().contains("API client") || clients.asString().contains("API Client"));
+
+        Response clientsContent = getPage("/admin/clients/content?search=" + clientLogin, sessionId);
+        clientsContent.then().statusCode(200);
+        assertTrue(clientsContent.asString().contains(clientLogin));
+
+        Response userDetail = getPage("/admin/principals/" + userId, sessionId);
+        userDetail.then().statusCode(200);
+        String userHtml = userDetail.asString();
+        assertTrue(userHtml.contains(userLogin));
+        assertTrue(userHtml.contains("Reset password"));
+        assertTrue(userHtml.contains(role));
+
+        Response clientDetail = getPage("/admin/principals/" + clientId, sessionId);
+        clientDetail.then().statusCode(200);
+        assertTrue(clientDetail.asString().contains(clientLogin));
+        assertTrue(clientDetail.asString().contains("Rotate client secret"));
+
+        Response roles = getPage("/admin/roles", sessionId);
+        roles.then().statusCode(200);
+        assertTrue(roles.asString().contains("Roles &amp; Delegations") || roles.asString().contains("Roles & Delegations"));
+        assertTrue(roles.asString().contains(role));
+        assertTrue(roles.asString().contains("Hierarchy view"));
+
+        Response rules = getPage("/admin/rules?role=admin&roleService=keymaster&publicService=keymaster", sessionId);
+        rules.then().statusCode(200);
+        assertTrue(rules.asString().contains("Role rules"));
+        assertTrue(rules.asString().contains("Public rules"));
+        assertTrue(rules.asString().contains("/api/keymaster/v1/admin/**") || rules.asString().contains("/api/keymaster/v1/admin/"));
+
+        Response rulesContent = getPage("/admin/rules/content?role=admin&roleService=keymaster&publicService=keymaster", sessionId);
+        rulesContent.then().statusCode(200);
+        assertTrue(rulesContent.asString().contains("Role rules"));
+        assertFalse(rulesContent.asString().contains("<html"));
+
+        Response keys = getPage("/admin/keys", sessionId);
+        keys.then().statusCode(200);
+        assertTrue(keys.asString().contains("Key lifecycle"));
+        assertTrue(keys.asString().contains("Signing Keys"));
+
+        Response audit = getPage("/admin/audit?action=role.created&targetType=role", sessionId);
+        audit.then().statusCode(200);
+        assertTrue(audit.asString().contains("Audit Log"));
+        assertTrue(audit.asString().contains("role.created"));
+
+        Response auditContent = getPage("/admin/audit/content?action=role.created&targetType=role", sessionId);
+        auditContent.then().statusCode(200);
+        assertTrue(auditContent.asString().contains("role.created"));
+        assertFalse(auditContent.asString().contains("<html"));
+
+        Response missing = getPage("/admin/principals/00000000-0000-0000-0000-000000000000", sessionId);
+        missing.then().statusCode(404);
+        assertTrue(missing.asString().contains("Not found") || missing.asString().contains("not found"));
+    }
+
+    @Test
+    void staticAssetsAndSecurityHeadersAreServedSafely() {
+        Response css = given().when().get(ORIGIN + "/admin/assets/css/admin.css");
+        css.then().statusCode(200);
+        assertTrue(css.getHeader("Content-Type").contains("text/css"));
+        assertTrue(css.asString().contains(".app-shell"));
+        assertTrue(css.asString().contains("scrollbar-gutter:stable"));
+        assertTrue(css.asString().contains("[data-lucide]"));
+        assertTrue(css.getHeader("Content-Security-Policy").contains("default-src 'self'"));
+        assertEquals("DENY", css.getHeader("X-Frame-Options"));
+        assertEquals("nosniff", css.getHeader("X-Content-Type-Options"));
+        assertEquals("no-store", css.getHeader("Cache-Control"));
+
+        Response login = given().redirects().follow(false).when().get(ORIGIN + "/login");
+        login.then().statusCode(200);
+        assertTrue(login.asString().contains("data-lucide"));
+        assertFalse(login.asString().contains("<script src=\"https://"));
+        assertTrue(login.getHeader("Content-Security-Policy").contains("script-src 'self'"));
+
+        Response traversal = given().redirects().follow(false)
+                .when().get(ORIGIN + "/admin/assets/../templates/admin/base.html");
+        assertTrue(traversal.statusCode() != 200);
+        assertFalse(traversal.asString().contains("{#include"));
+        Response encodedTraversal = given().redirects().follow(false)
+                .urlEncodingEnabled(false)
+                .when().get(ORIGIN + "/admin/assets/%2e%2e/templates/admin/base.html");
+        assertTrue(encodedTraversal.statusCode() != 200);
+        assertFalse(encodedTraversal.asString().contains("{#include"));
+
+        Response notFound = given().when().get(ORIGIN + "/admin/assets/missing.css");
+        notFound.then().statusCode(404);
+    }
+
+    @Test
+    void userHtmxLifecycleActionsPersistAndAudit() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String role = "ui-user-role-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        createRole(role).then().statusCode(201);
+        String login = uniqueLogin();
+        String password = VALID_PASSWORD;
+
+        Response created = htmxPost(sessionId, csrf, "/admin/users", Map.of(
+                "login", login,
+                "password", password
+        ));
+        created.then().statusCode(200);
+        assertEquals("true", created.getHeader("HX-Refresh"));
+        UUID userId = java.util.UUID.fromString(principalIdByLogin(login));
+        try {
+            Response users = getPage("/admin/users?search=" + login, sessionId);
+            users.then().statusCode(200);
+            assertTrue(users.asString().contains("User created"));
+            assertTrue(users.asString().contains(login));
+
+            Response assign = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/roles/assign",
+                    Map.of("role", role));
+            assign.then().statusCode(200);
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.principal_role pr
+                    JOIN keymaster.role r ON r.id = pr.role_id
+                    WHERE pr.principal_id = $1 AND r.name = $2
+                    """, userId, role));
+
+            Response detail = getPage("/admin/principals/" + userId, sessionId);
+            detail.then().statusCode(200);
+            assertTrue(detail.asString().contains("Role assigned"));
+            assertTrue(detail.asString().contains(role));
+
+            Response revoke = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/roles/revoke",
+                    Map.of("role", role));
+            revoke.then().statusCode(200);
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.principal_role pr
+                    JOIN keymaster.role r ON r.id = pr.role_id
+                    WHERE pr.principal_id = $1 AND r.name = $2
+                    """, userId, role));
+
+            Response disable = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/disable", Map.of());
+            disable.then().statusCode(200);
+            assertEquals("DISABLED", scalarString(
+                    "SELECT status FROM keymaster.principal WHERE id = $1", userId));
+
+            Response enable = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/enable", Map.of());
+            enable.then().statusCode(200);
+            assertEquals("ACTIVE", scalarString(
+                    "SELECT status FROM keymaster.principal WHERE id = $1", userId));
+
+            String newPassword = TestPasswords.strong();
+            Response reset = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/reset-password",
+                    Map.of("newPassword", newPassword));
+            reset.then().statusCode(200);
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'credentials.changed_at'
+                      AND target_type = 'user'
+                      AND target_id = $1
+                    """, userId.toString()));
+
+            Response reLogout = getPage("/admin/users", sessionId);
+            reLogout.then().statusCode(200);
+            assertTrue(reLogout.asString().contains("Password reset"));
+        } finally {
+            cleanupPrincipal(userId);
+        }
+    }
+
+    @Test
+    void clientSecretIsShownOnceAndCanBeRotated() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String clientId = uniqueClientId();
+
+        Response created = htmxPost(sessionId, csrf, "/admin/clients", Map.of("clientId", clientId));
+        created.then().statusCode(200);
+        String html = created.asString();
+        assertTrue(html.contains("data-modal=\"secret-result\""));
+        assertTrue(created.getHeader("HX-Trigger").contains("toast"));
+        String secret = extractDisplayedSecret(html);
+        assertNotNull(secret);
+        assertTrue(secret.length() >= 20);
+        assertFalse(html.contains("private"));
+        assertFalse(html.toLowerCase().contains("password"));
+
+        UUID id = java.util.UUID.fromString(principalIdByLogin(clientId));
+        try {
+            Response list = getPage("/admin/clients?search=" + clientId, sessionId);
+            list.then().statusCode(200);
+            assertTrue(list.asString().contains(clientId));
+            assertFalse(list.asString().contains(secret), "client secret must never be rendered again");
+
+            Response detail = getPage("/admin/principals/" + id, sessionId);
+            detail.then().statusCode(200);
+            assertFalse(detail.asString().contains(secret));
+
+            Response rotated = htmxPost(sessionId, csrf, "/admin/clients/" + id + "/rotate-secret", Map.of());
+            rotated.then().statusCode(200);
+            String rotatedHtml = rotated.asString();
+            assertTrue(rotatedHtml.contains("data-modal=\"secret-result\""));
+            String newSecret = extractDisplayedSecret(rotatedHtml);
+            assertNotNull(newSecret);
+            assertNotEquals(secret, newSecret);
+
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'client.secret_rotated'
+                      AND target_type = 'client'
+                      AND target_id = $1
+                    """, id.toString()));
+        } finally {
+            cleanupPrincipal(id);
+        }
+    }
+
+    @Test
+    void delegationHtmxActionsWork() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String manager = "ui-manager-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String assignable = "ui-assign-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        createRole(manager).then().statusCode(201);
+        createRole(assignable).then().statusCode(201);
+        try {
+            Response added = htmxPost(sessionId, csrf, "/admin/delegations", Map.of(
+                    "manager", manager,
+                    "assignable", assignable
+            ));
+            added.then().statusCode(200);
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.role_delegation d
+                    JOIN keymaster.role m ON m.id = d.manager_role_id
+                    JOIN keymaster.role a ON a.id = d.assignable_role_id
+                    WHERE m.name = $1 AND a.name = $2
+                    """, manager, assignable));
+
+            Response roles = getPage("/admin/roles", sessionId);
+            roles.then().statusCode(200);
+            assertTrue(roles.asString().contains("Delegation added"));
+            assertTrue(roles.asString().contains(manager));
+            assertTrue(roles.asString().contains(assignable));
+
+            Response removed = htmxPost(sessionId, csrf, "/admin/delegations/delete", Map.of(
+                    "manager", manager,
+                    "assignable", assignable
+            ));
+            removed.then().statusCode(200);
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.role_delegation d
+                    JOIN keymaster.role m ON m.id = d.manager_role_id
+                    JOIN keymaster.role a ON a.id = d.assignable_role_id
+                    WHERE m.name = $1 AND a.name = $2
+                    """, manager, assignable));
+        } finally {
+            pool.preparedQuery("""
+                    DELETE FROM keymaster.role_delegation d
+                    USING keymaster.role m, keymaster.role a
+                    WHERE m.id = d.manager_role_id AND a.id = d.assignable_role_id
+                      AND (m.name = $1 OR a.name = $1 OR m.name = $2 OR a.name = $2)
+                    """)
+                    .execute(io.vertx.mutiny.sqlclient.Tuple.of(manager, assignable))
+                    .await().atMost(TIMEOUT);
+        }
+    }
+
+    @Test
+    void accessRuleHtmxActionsWorkAndAudit() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        String role = "ui-rule-role-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String suffix = java.util.UUID.randomUUID().toString().substring(0, 8);
+        String rolePath = "/ui-test/role-" + suffix;
+        String publicPath = "/ui-test/public-" + suffix;
+        createRole(role).then().statusCode(201);
+        try {
+            Response added = htmxPost(sessionId, csrf, "/admin/rules/role", Map.of(
+                    "role", role,
+                    "service", "keymaster",
+                    "method", "GET",
+                    "path", rolePath
+            ));
+            added.then().statusCode(200);
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.role_rule rr
+                    JOIN keymaster.role r ON r.id = rr.role_id
+                    WHERE r.name = $1 AND rr.service = 'keymaster' AND rr.method = 'GET' AND rr.path = $2
+                    """, role, rolePath));
+
+            Response rules = getPage("/admin/rules?role=" + role + "&roleService=keymaster", sessionId);
+            rules.then().statusCode(200);
+            assertTrue(rules.asString().contains("Role rule added"));
+            assertTrue(rules.asString().contains(rolePath));
+
+            UUID roleRuleId = java.util.UUID.fromString(scalarString("""
+                    SELECT rr.id::text
+                    FROM keymaster.role_rule rr
+                    JOIN keymaster.role r ON r.id = rr.role_id
+                    WHERE r.name = $1 AND rr.path = $2
+                    """, role, rolePath));
+            Response deleted = htmxDelete(sessionId, csrf, "/admin/rules/role/" + role + "/" + roleRuleId);
+            deleted.then().statusCode(200);
+            assertEquals("true", deleted.getHeader("HX-Refresh"));
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.role_rule rr
+                    JOIN keymaster.role r ON r.id = rr.role_id
+                    WHERE r.name = $1 AND rr.path = $2
+                    """, role, rolePath));
+
+            Response publicAdded = htmxPost(sessionId, csrf, "/admin/rules/public", Map.of(
+                    "service", "keymaster",
+                    "method", "GET",
+                    "path", publicPath
+            ));
+            publicAdded.then().statusCode(200);
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.public_rule
+                    WHERE service = 'keymaster' AND method = 'GET' AND path = $1
+                    """, publicPath));
+
+            Response publicRules = getPage("/admin/rules?publicService=keymaster", sessionId);
+            publicRules.then().statusCode(200);
+            assertTrue(publicRules.asString().contains("Public rule added"));
+            assertTrue(publicRules.asString().contains(publicPath));
+
+            UUID publicRuleId = java.util.UUID.fromString(scalarString("""
+                    SELECT id::text FROM keymaster.public_rule
+                    WHERE service = 'keymaster' AND method = 'GET' AND path = $1
+                    """, publicPath));
+            Response publicDeleted = htmxDelete(sessionId, csrf, "/admin/rules/public/" + publicRuleId);
+            publicDeleted.then().statusCode(200);
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.public_rule
+                    WHERE service = 'keymaster' AND method = 'GET' AND path = $1
+                    """, publicPath));
+
+            assertTrue(count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'role_rule.added' AND target_id = $1
+                    """, roleRuleId.toString()) >= 1);
+            assertTrue(count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'public_rule.added' AND target_id = $1
+                    """, publicRuleId.toString()) >= 1);
+        } finally {
+            pool.preparedQuery("DELETE FROM keymaster.role_rule WHERE path = $1")
+                    .execute(io.vertx.mutiny.sqlclient.Tuple.of(rolePath))
+                    .await().atMost(TIMEOUT);
+            pool.preparedQuery("DELETE FROM keymaster.public_rule WHERE path = $1")
+                    .execute(io.vertx.mutiny.sqlclient.Tuple.of(publicPath))
+                    .await().atMost(TIMEOUT);
+        }
+    }
+
+    @Test
+    void signingKeyInvalidScheduleReturnsJsonErrorWithoutSideEffects() {
+        String sessionId = loginAndSession();
+        String csrf = csrfFrom(getPage("/admin", sessionId).asString());
+        long before = count("SELECT count(*) AS c FROM keymaster.signing_key");
+
+        Response response = htmxPost(sessionId, csrf, "/admin/keys", Map.of("algorithm", "INVALID"));
+        response.then().statusCode(400);
+        assertNotNull(response.jsonPath().getString("message"));
+        assertEquals(before, count("SELECT count(*) AS c FROM keymaster.signing_key"));
+    }
+
+    private Response postLogin(String login, String password) {
+        return given()
+                .redirects().follow(false)
+                .header("Origin", ORIGIN)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("login", login)
+                .formParam("password", password)
+                .when()
+                .post(ORIGIN + "/login");
+    }
+
+    private String loginAndSession() {
+        return loginAndSession(AdminUiTestProfile.ADMIN_LOGIN, AdminUiTestProfile.ADMIN_PASSWORD);
+    }
+
+    private String loginAndSession(String login, String password) {
+        Response response = postLogin(login, password);
+        response.then().statusCode(303);
+        String session = sessionFromCookie(response.getHeader("Set-Cookie"));
+        assertNotNull(session);
+        return session;
+    }
+
+    private Response getPage(String path, String sessionId) {
+        return given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .when()
+                .get(ORIGIN + path);
+    }
+
+    private Response htmxPost(String sessionId, String csrf, String path, Map<String, String> form) {
+        var request = given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .header("HX-Request", "true")
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("csrf", csrf);
+        form.forEach(request::formParam);
+        return request.when().post(ORIGIN + path);
+    }
+
+    private static String sessionFromCookie(String setCookie) {
+        if (setCookie == null) {
+            return null;
+        }
+        Matcher matcher = SESSION_COOKIE.matcher(setCookie);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private static String csrfFrom(String html) {
+        Matcher matcher = CSRF_INPUT.matcher(html);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private Response htmxDelete(String sessionId, String csrf, String path) {
+        return given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .header("HX-Request", "true")
+                .header("X-CSRF-Token", csrf)
+                .when()
+                .delete(ORIGIN + path);
+    }
+
+    private String principalIdByLogin(String login) {
+        return scalarString("SELECT id::text FROM keymaster.principal WHERE login = $1", login);
+    }
+
+    private String scalarString(String sql, Object... parameters) {
+        return pool.preparedQuery(sql)
+                .execute(io.vertx.mutiny.sqlclient.Tuple.from(parameters))
+                .map(rows -> rows.iterator().next().getString(0))
+                .await().atMost(TIMEOUT);
+    }
+
+    private void cleanupPrincipal(UUID id) {
+        pool.preparedQuery("DELETE FROM keymaster.principal WHERE id = $1")
+                .execute(io.vertx.mutiny.sqlclient.Tuple.of(id))
+                .await().atMost(TIMEOUT);
+    }
+
+    private static String extractDisplayedSecret(String html) {
+        Matcher matcher = Pattern.compile("<code>([^<]+)</code>").matcher(html);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+}

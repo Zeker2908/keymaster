@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign in · KeyMaster Admin</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/admin/assets/css/admin.css">
+  <script src="/admin/assets/js/lucide.min.js" defer></script>
+  <script src="/admin/assets/js/app.js" defer></script>
+</head>
+<body class="login-page" data-flash-type="" data-flash-message="">
+  <main class="login-card">
+    <div class="mb-7 flex items-center gap-3">
+      <span class="brand-mark"><i data-lucide="shield-check"></i></span>
+      <div>
+        <p class="text-base font-semibold tracking-tight text-slate-50">KeyMaster Admin</p>
+        <p class="text-xs text-slate-500">Identity &amp; access console</p>
+      </div>
+    </div>
+
+    <h1 class="text-xl font-semibold tracking-tight text-slate-50">Sign in</h1>
+    <p class="mt-1.5 text-sm text-slate-400">Use an account with the <span class="mono text-cyan-300">admin</span> role to continue.</p>
+
+    {#if passwordChanged}
+      <div class="alert alert-success mt-5" role="status">
+        <i data-lucide="check-circle-2"></i>
+        <span>Password changed. Sign in with your new password.</span>
+      </div>
+    {/if}
+
+    {#if hasError}
+      <div class="alert alert-error mt-5" role="alert">
+        <i data-lucide="alert-triangle"></i>
+        <span>{error}</span>
+      </div>
+    {/if}
+
+    <form method="post" action="/login" class="mt-6 space-y-4" autocomplete="off">
+      <input type="hidden" name="csrf" value="">
+      <div>
+        <label for="login" class="label">Login</label>
+        <input id="login" name="login" type="text" class="input" value="{login}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus maxlength="64" placeholder="admin">
+      </div>
+      <div>
+        <label for="password" class="label">Password</label>
+        <input id="password" name="password" type="password" class="input" autocomplete="current-password" required maxlength="128" placeholder="••••••••••••">
+      </div>
+      <button type="submit" class="btn btn-primary w-full">
+        <i data-lucide="log-in"></i><span>Sign in securely</span>
+      </button>
+    </form>
+
+    <div class="info-box mt-6 flex items-start gap-2">
+      <i data-lucide="lock"></i>
+      <span>Sessions are held in memory on the server. Credentials and JWTs never touch browser storage.</span>
+    </div>
+
+    <p class="mt-6 text-center text-[11px] text-slate-600">KeyMaster v{appVersion} · Admin listener</p>
+  </main>
+</body>
+</html>

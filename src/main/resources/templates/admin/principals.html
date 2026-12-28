@@ -1,0 +1,138 @@
+{#include admin/base}
+{#title}{pageTitle} · KeyMaster Admin{/title}
+{#content}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{pageTitle}</h1>
+    <p class="page-subtitle">{pageSubtitle}</p>
+  </div>
+  <div class="page-actions">
+    <button type="button" class="btn btn-primary" data-modal-open="create-principal">
+      <i data-lucide="plus"></i>
+      <span>{#if isUser}New user{#else}New API client{/if}</span>
+    </button>
+  </div>
+</div>
+
+<section class="card">
+  <form class="filter-bar" method="get" action="{pageUrl}">
+    <div class="filter-field">
+      <label for="principal-search" class="label">Search</label>
+      <input id="principal-search" name="search" type="search" class="input" value="{search}"
+             placeholder="{#if isUser}Search users by login…{#else}Search clients by ID…{/if}"
+             hx-get="{contentUrl}" hx-target="#principals-content" hx-swap="innerHTML"
+             hx-trigger="input changed delay:350ms, search" hx-include="closest form">
+    </div>
+    <button type="submit" class="btn btn-secondary" hx-get="{contentUrl}" hx-target="#principals-content" hx-swap="innerHTML" hx-include="closest form">
+      <i data-lucide="search"></i><span>Filter</span>
+    </button>
+    {#if search}
+      <a href="{pageUrl}" class="btn btn-ghost">Clear</a>
+    {/if}
+  </form>
+
+  <div id="principals-content">
+    {#include admin/fragments/principals-content /}
+  </div>
+</section>
+
+{#if isUser}
+<div class="modal-overlay hidden" data-modal="create-principal" role="dialog" aria-modal="true" aria-labelledby="create-user-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="{createUrl}">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="create-user-title">Create user</h2>
+        <p class="modal-description">Create a local account and optionally assign project roles.</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="new-user-login" class="label">Login</label>
+        <input id="new-user-login" name="login" type="text" class="input" required minlength="3" maxlength="64"
+               pattern="[a-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project.user">
+        <p class="field-help">3–64 lowercase letters, digits, dots, underscores or hyphens.</p>
+      </div>
+      <div class="field">
+        <label for="new-user-password" class="label">Password</label>
+        <input id="new-user-password" name="password" type="password" class="input" required maxlength="128" autocomplete="new-password">
+        <p class="field-help">Must satisfy the configured password policy.</p>
+      </div>
+      <div>
+        <span class="label">Roles</span>
+        {#if availableRoles.isEmpty}
+          <p class="muted text-xs">No assignable roles exist yet. Create roles first or assign them later.</p>
+        {#else}
+          <div class="checkbox-grid">
+            {#for role in availableRoles}
+              <label class="checkbox-row">
+                <input type="checkbox" name="roles" value="{role.name}">
+                <span>
+                  <span class="block font-mono text-xs text-slate-200">{role.name}</span>
+                  {#if role.description}
+                    <span class="block text-[11px] text-slate-500">{role.description}</span>
+                  {/if}
+                </span>
+              </label>
+            {/for}
+          </div>
+        {/if}
+        <p class="field-help">The <span class="mono">account</span> role is assigned automatically.</p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="user-plus"></i><span>Create user</span></button>
+    </div>
+  </form>
+</div>
+{#else}
+<div class="modal-overlay hidden" data-modal="create-principal" role="dialog" aria-modal="true" aria-labelledby="create-client-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="{createUrl}" hx-target="#modal-root" hx-swap="innerHTML">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="create-client-title">Create API client</h2>
+        <p class="modal-description">The generated client secret is shown once after creation.</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="new-client-id" class="label">Client ID</label>
+        <input id="new-client-id" name="clientId" type="text" class="input" required minlength="3" maxlength="64"
+               pattern="[a-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project-backend">
+        <p class="field-help">3–64 lowercase letters, digits, dots, underscores or hyphens.</p>
+      </div>
+      <div>
+        <span class="label">Roles</span>
+        {#if availableRoles.isEmpty}
+          <p class="muted text-xs">No roles are available for API clients yet.</p>
+        {#else}
+          <div class="checkbox-grid">
+            {#for role in availableRoles}
+              <label class="checkbox-row">
+                <input type="checkbox" name="roles" value="{role.name}">
+                <span>
+                  <span class="block font-mono text-xs text-slate-200">{role.name}</span>
+                  {#if role.description}
+                    <span class="block text-[11px] text-slate-500">{role.description}</span>
+                  {/if}
+                </span>
+              </label>
+            {/for}
+          </div>
+        {/if}
+        <p class="field-help">Protected system roles cannot be assigned to API clients.</p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="server"></i><span>Create client</span></button>
+    </div>
+  </form>
+</div>
+{/if}
+{/content}
+{/include}

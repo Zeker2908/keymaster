@@ -67,12 +67,16 @@ services:
       # http://localhost:9000/openapi и http://localhost:9000/swagger-ui
       OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
       SWAGGER_UI_ENABLED: ${SWAGGER_UI_ENABLED:-true}
+      ADMIN_UI_ENABLED: ${ADMIN_UI_ENABLED:-true}
     ports:
       # Прямой доступ к keymaster только для отладки: снаружи сервис
       # должен быть доступен лишь через gatekeeper (ADR-001).
       - "127.0.0.1:8082:8080"
       # Management-интерфейс: health, метрики, OpenAPI/Swagger UI.
       - "127.0.0.1:9000:9000"
+      # Admin UI: контейнерный listener слушает только 127.0.0.1:8083,
+      # поэтому наружу пробрасываем его через admin-ui-proxy (socat).
+      - "127.0.0.1:8083:8084"
     healthcheck:
       # В quarkus-micro-image нет curl/wget, но есть bash и /dev/tcp —
       # проверяем readiness напрямую через HTTP.
@@ -89,6 +93,18 @@ services:
       timeout: 3s
       retries: 5
       start_period: 20s
+    restart: unless-stopped
+
+  # TCP-мост к loopback-listener'у Admin UI внутри контейнера keymaster.
+  # Работает в его network namespace, поэтому может дотянуться до 127.0.0.1:8083.
+  # UI: http://localhost:8083/login (логин/пароль из BOOTSTRAP_ADMIN_* в .env).
+  admin-ui-proxy:
+    image: alpine/socat:1.8.0.0
+    network_mode: "service:keymaster"
+    command: ["TCP-LISTEN:8084,bind=0.0.0.0,reuseaddr,fork", "TCP:127.0.0.1:8083"]
+    depends_on:
+      keymaster:
+        condition: service_started
     restart: unless-stopped
 
   gatekeeper:

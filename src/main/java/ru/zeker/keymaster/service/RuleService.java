@@ -99,6 +99,16 @@ public class RuleService {
                 .map(result -> mapPage(result, mapper::toResponse)));
     }
 
+    public Uni<PageResponse<RuleResponse>> listAllRoleRules(
+            String roleName,
+            String service,
+            int page,
+            int size
+    ) {
+        return Panache.withSession(() -> roleRules.findPage(roleName, service, page, size)
+                .map(result -> mapPage(result, mapper::toResponse)));
+    }
+
     private static <T> PageResponse<RuleResponse> mapPage(
             PageResponse<T> page,
             Function<T, RuleResponse> mapper

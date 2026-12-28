@@ -1,0 +1,75 @@
+{#if auditPage.content.isEmpty}
+<div class="empty-state">
+  <i data-lucide="scroll-text"></i>
+  <p>No audit entries match the current filters.</p>
+</div>
+{#else}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Time (UTC)</th>
+        <th>Actor</th>
+        <th>Action</th>
+        <th>Target</th>
+        <th>Result</th>
+        <th>Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#for entry in auditPage.content}
+        <tr>
+          <td class="whitespace-nowrap mono text-slate-400">{ui:dateTime(entry.at)}</td>
+          <td class="mono text-slate-400">
+            {#if entry.actorId == 'system'}
+              <span class="badge badge-slate">system</span>
+            {#else}
+              <span title="{entry.actorId}">{ui:truncate(entry.actorId, 16)}</span>
+            {/if}
+          </td>
+          <td><span class="badge badge-blue font-mono">{entry.action}</span></td>
+          <td>
+            <span class="block text-xs font-medium text-slate-200">{entry.targetType}</span>
+            <span class="mono muted" title="{entry.targetId}">{ui:truncate(entry.targetId, 20)}</span>
+          </td>
+          <td><span class="badge badge-green"><i data-lucide="check"></i>Success</span></td>
+          <td>
+            <details class="audit-details">
+              <summary>Inspect details</summary>
+              <pre>{entry.details}</pre>
+              {#if entry.requestId}
+                <span class="mono muted mt-1 block text-[10px]">request: {entry.requestId}</span>
+              {/if}
+            </details>
+          </td>
+        </tr>
+      {/for}
+    </tbody>
+  </table>
+</div>
+{/if}
+
+{#if totalElements > 0}
+<div class="pagination">
+  <p>Page {pageNumber} of {totalPages} · {totalElements} total</p>
+  <div class="pagination-links">
+    {#if hasPrev}
+      <a class="pagination-btn" href="{ui:pageUrl('/admin/audit', query, 'page', prevPage)}"
+         hx-get="{ui:pageUrl('/admin/audit/content', query, 'page', prevPage)}" hx-target="#audit-content" hx-swap="innerHTML">
+        <i data-lucide="chevron-left"></i><span>Previous</span>
+      </a>
+    {#else}
+      <span class="pagination-btn pagination-btn-disabled"><i data-lucide="chevron-left"></i><span>Previous</span></span>
+    {/if}
+    <span class="px-2 font-mono text-[11px] text-slate-500">{pageNumber} / {totalPages}</span>
+    {#if hasNext}
+      <a class="pagination-btn" href="{ui:pageUrl('/admin/audit', query, 'page', nextPage)}"
+         hx-get="{ui:pageUrl('/admin/audit/content', query, 'page', nextPage)}" hx-target="#audit-content" hx-swap="innerHTML">
+        <span>Next</span><i data-lucide="chevron-right"></i>
+      </a>
+    {#else}
+      <span class="pagination-btn pagination-btn-disabled"><span>Next</span><i data-lucide="chevron-right"></i></span>
+    {/if}
+  </div>
+</div>
+{/if}
