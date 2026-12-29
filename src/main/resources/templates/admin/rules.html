@@ -1,17 +1,17 @@
 {#include admin/base}
-{#title}Access Rules · KeyMaster Admin{/title}
+{#title}{t.get('rules.title')} · {t.get('app.title')}{/title}
 {#content}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Access Rules</h1>
+    <h1 class="page-title">{t.get('rules.title')}</h1>
     <p class="page-subtitle">{pageSubtitle}</p>
   </div>
   <div class="page-actions">
     <button type="button" class="btn btn-secondary" data-modal-open="add-role-rule">
-      <i data-lucide="shield-plus"></i><span>Add role rule</span>
+      <i data-lucide="shield-plus"></i><span>{t.get('rules.addRoleRule')}</span>
     </button>
     <button type="button" class="btn btn-primary" data-modal-open="add-public-rule">
-      <i data-lucide="plus"></i><span>Add public rule</span>
+      <i data-lucide="plus"></i><span>{t.get('rules.addPublicRule')}</span>
     </button>
   </div>
 </div>
@@ -25,19 +25,19 @@
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="add-role-rule-title">Add role rule</h2>
-        <p class="modal-description">Grant a non-protected role access to a service endpoint.</p>
+        <h2 class="modal-title" id="add-role-rule-title">{t.get('rules.addRoleRuleTitle')}</h2>
+        <p class="modal-description">{t.get('rules.addRoleRuleDescription')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       {#if assignableRoles.isEmpty}
-        <div class="warn-box">No non-protected roles are available. Create a role first.</div>
+        <div class="warn-box">{t.get('rules.noAssignableRoles')}</div>
       {#else}
         <div class="field">
-          <label for="rule-role" class="label">Role</label>
+          <label for="rule-role" class="label">{t.get('rules.role')}</label>
           <select id="rule-role" name="role" class="select" required>
-            <option value="" disabled selected>Select role…</option>
+            <option value="" disabled selected>{t.get('rules.selectRole')}</option>
             {#for role in assignableRoles}
               <option value="{role.name}">{role.name}</option>
             {/for}
@@ -45,25 +45,25 @@
         </div>
         <div class="form-grid">
           <div class="field">
-            <label for="role-rule-service" class="label">Service</label>
+            <label for="role-rule-service" class="label">{t.get('rules.service')}</label>
             <input id="role-rule-service" name="service" type="text" class="input" required placeholder="keymaster">
           </div>
           <div class="field">
-            <label for="role-rule-method" class="label">HTTP method</label>
-            <input id="role-rule-method" name="method" type="text" class="input" required value="GET" placeholder="GET or *">
+            <label for="role-rule-method" class="label">{t.get('rules.httpMethod')}</label>
+            <input id="role-rule-method" name="method" type="text" class="input" required value="GET" placeholder="{t.get('rules.methodPlaceholder')}">
           </div>
         </div>
         <div class="field">
-          <label for="role-rule-path" class="label">Path pattern</label>
+          <label for="role-rule-path" class="label">{t.get('rules.pathPattern')}</label>
           <input id="role-rule-path" name="path" type="text" class="input" required placeholder="/v1/items/**">
         </div>
-        <div class="info-box">Rules on protected admin paths are subject to additional safety checks by the server.</div>
+        <div class="info-box">{t.get('rules.protectedInfo')}</div>
       {/if}
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
       {#if !assignableRoles.isEmpty}
-        <button type="submit" class="btn btn-primary"><i data-lucide="shield-plus"></i><span>Add role rule</span></button>
+        <button type="submit" class="btn btn-primary"><i data-lucide="shield-plus"></i><span>{t.get('rules.addRoleRule')}</span></button>
       {/if}
     </div>
   </form>
@@ -74,31 +74,31 @@
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="add-public-rule-title">Add public rule</h2>
-        <p class="modal-description">Allow unauthenticated access to a service endpoint.</p>
+        <h2 class="modal-title" id="add-public-rule-title">{t.get('rules.addPublicRuleTitle')}</h2>
+        <p class="modal-description">{t.get('rules.addPublicRuleDescription')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <div class="field">
-        <label for="public-rule-service" class="label">Service</label>
+        <label for="public-rule-service" class="label">{t.get('rules.service')}</label>
         <input id="public-rule-service" name="service" type="text" class="input" required placeholder="keymaster">
       </div>
       <div class="form-grid">
         <div class="field">
-          <label for="public-rule-method" class="label">HTTP method</label>
-          <input id="public-rule-method" name="method" type="text" class="input" required value="GET" placeholder="GET or *">
+          <label for="public-rule-method" class="label">{t.get('rules.httpMethod')}</label>
+          <input id="public-rule-method" name="method" type="text" class="input" required value="GET" placeholder="{t.get('rules.methodPlaceholder')}">
         </div>
         <div class="field">
-          <label for="public-rule-path" class="label">Path pattern</label>
+          <label for="public-rule-path" class="label">{t.get('rules.pathPattern')}</label>
           <input id="public-rule-path" name="path" type="text" class="input" required placeholder="/v1/public/**">
         </div>
       </div>
-      <div class="warn-box">Public rules expose endpoints without authentication. Keep them narrow and verify the rule does not touch protected admin paths.</div>
+      <div class="warn-box">{t.get('rules.publicWarn')}</div>
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
-      <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i><span>Add public rule</span></button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i><span>{t.get('rules.addPublicRule')}</span></button>
     </div>
   </form>
 </div>

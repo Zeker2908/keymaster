@@ -5,6 +5,7 @@ import io.quarkus.test.junit.TestProfile;
 import io.quarkus.vertx.VertxContextSupport;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.IntegrationTestBase;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestProfile(AdminUiTestProfile.class)
 class AdminUiIntegrationTest extends IntegrationTestBase {
 
+    private static final String LANGUAGE_COOKIE = ru.zeker.keymaster.admin.i18n.AdminI18n.LANGUAGE_COOKIE;
     private static final String ORIGIN = AdminUiTestProfile.ORIGIN;
     private static final String COOKIE_NAME = AdminUiTestProfile.COOKIE_NAME;
     private static final String COOKIE_HEADER = COOKIE_NAME + "=";
@@ -72,6 +74,75 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
     @Inject
     Clock clock;
+
+    @Test
+    void adminUiDefaultsToRussianAndCanSwitchToEnglish() {
+        Response loginPage = given().when().get(ORIGIN + "/login");
+        loginPage.then().statusCode(200);
+        String loginHtml = loginPage.asString();
+        assertTrue(loginHtml.contains("lang=\"ru\""));
+        assertTrue(loginHtml.contains("Вход"));
+        assertTrue(loginHtml.contains("action=\"/language\""));
+
+        Response login = postLogin(AdminUiTestProfile.ADMIN_LOGIN, AdminUiTestProfile.ADMIN_PASSWORD);
+        login.then().statusCode(303);
+        String sessionId = sessionFromCookie(login.getHeader("Set-Cookie"));
+        assertNotNull(sessionId);
+
+        Response dashboard = getPage("/admin", sessionId);
+        dashboard.then().statusCode(200);
+        String dashboardHtml = dashboard.asString();
+        assertTrue(dashboardHtml.contains("lang=\"ru\""));
+        assertTrue(dashboardHtml.contains("Панель управления"));
+        assertTrue(dashboardHtml.contains("Пользователи"));
+        assertTrue(dashboardHtml.contains("Правила доступа"));
+        assertFalse(dashboardHtml.contains("Dashboard"));
+
+        Response switched = given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .queryParam("lang", "en")
+                .queryParam("return", "/admin")
+                .when()
+                .get(ORIGIN + "/language");
+        switched.then().statusCode(303);
+        assertEquals("/admin", switched.getHeader("Location"));
+        String languageCookie = switched.getHeader("Set-Cookie");
+        assertNotNull(languageCookie);
+        assertTrue(languageCookie.contains(LANGUAGE_COOKIE + "=en"));
+        assertTrue(languageCookie.contains("Path=/"));
+
+        Response englishDashboard = given()
+                .cookie(COOKIE_NAME, sessionId)
+                .cookie(LANGUAGE_COOKIE, "en")
+                .when()
+                .get(ORIGIN + "/admin");
+        englishDashboard.then().statusCode(200);
+        String englishHtml = englishDashboard.asString();
+        assertTrue(englishHtml.contains("lang=\"en\""));
+        assertTrue(englishHtml.contains("Dashboard"));
+        assertTrue(englishHtml.contains("Access Rules"));
+        assertFalse(englishHtml.contains("Панель управления"));
+
+        Response backToRussian = given()
+                .redirects().follow(false)
+                .cookie(COOKIE_NAME, sessionId)
+                .queryParam("lang", "ru")
+                .queryParam("return", "/admin")
+                .when()
+                .get(ORIGIN + "/language");
+        backToRussian.then().statusCode(303);
+        assertTrue(backToRussian.getHeader("Set-Cookie").contains(LANGUAGE_COOKIE + "=ru"));
+
+        Response unsafeReturn = given()
+                .redirects().follow(false)
+                .queryParam("lang", "en")
+                .queryParam("return", "https://evil.example/")
+                .when()
+                .get(ORIGIN + "/language");
+        unsafeReturn.then().statusCode(303);
+        assertEquals("/admin", unsafeReturn.getHeader("Location"));
+    }
 
     @BeforeEach
     void ensureSigningKey() throws Throwable {
@@ -105,9 +176,9 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         Response page = getPage("/admin", sessionId);
         page.then().statusCode(200);
         String html = page.asString();
-        assertTrue(html.contains("Dashboard"));
-        assertTrue(html.contains("Users"));
-        assertTrue(html.contains("API clients"));
+        assertTrue(html.contains("Панель управления"));
+        assertTrue(html.contains("Пользователи"));
+        assertTrue(html.contains("API-клиенты"));
         assertTrue(html.contains("KeyMaster"));
         assertTrue(html.contains("v1.5.0"));
         assertFalse(html.contains("accessToken"));
@@ -199,7 +270,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response notice = given().when().get(ORIGIN + "/login?passwordChanged=1");
             notice.then().statusCode(200);
-            assertTrue(notice.asString().contains("Password changed"));
+            assertTrue(notice.asString().contains("Пароль изменён"));
 
             Response oldPassword = postLogin(login, VALID_PASSWORD);
             oldPassword.then().statusCode(401);
@@ -226,7 +297,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                 .when()
                 .post(ORIGIN + "/login");
         badOrigin.then().statusCode(403);
-        assertTrue(badOrigin.asString().contains("Invalid request origin"));
+        assertTrue(badOrigin.asString().contains("Недопустимый источник запроса"));
         assertEquals(null, badOrigin.getHeader("Set-Cookie"));
 
         Response wrongPassword = postLogin(AdminUiTestProfile.ADMIN_LOGIN, "WrongPassword123!");
@@ -236,7 +307,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         given().redirects().follow(false)
                 .when().get(ORIGIN + "/login")
                 .then().statusCode(200)
-                .body(org.hamcrest.Matchers.containsString("Sign in"));
+                .body(org.hamcrest.Matchers.containsString("Вход"));
     }
 
     @Test
@@ -295,7 +366,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
         response.then().statusCode(403);
         assertEquals(null, response.getHeader("Set-Cookie"));
-        assertTrue(response.asString().contains("Administrator role is required"));
+        assertTrue(response.asString().contains("требуется роль администратора"));
         assertEquals(0L, awaitUni(() -> sessionStore.count()));
     }
 
@@ -445,7 +516,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                 .formParam("description", "Bad origin test role")
                 .when().post(ORIGIN + "/admin/roles");
         badOrigin.then().statusCode(403);
-        assertEquals("Invalid request origin", badOrigin.jsonPath().getString("message"));
+        assertEquals("Недопустимый источник запроса", badOrigin.jsonPath().getString("message"));
         assertEquals(0L, count("SELECT count(*) AS c FROM keymaster.role WHERE name = $1", role));
     }
 
@@ -465,7 +536,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response reloaded = getPage("/admin/roles", sessionId);
             reloaded.then().statusCode(200);
-            assertTrue(reloaded.asString().contains("Role created"));
+            assertTrue(reloaded.asString().contains("Роль создана"));
             assertTrue(reloaded.asString().contains(role));
         } finally {
             pool.preparedQuery("DELETE FROM keymaster.role WHERE name = $1 AND NOT EXISTS (SELECT 1 FROM keymaster.principal_role pr WHERE pr.role_id = role.id)")
@@ -546,14 +617,14 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
         Response dashboard = getPage("/admin", sessionId);
         dashboard.then().statusCode(200);
-        assertTrue(dashboard.asString().contains("Dashboard"));
+        assertTrue(dashboard.asString().contains("Панель управления"));
         assertTrue(dashboard.asString().contains("KeyMaster"));
 
         Response users = getPage("/admin/users?search=" + userLogin, sessionId);
         users.then().statusCode(200);
         assertTrue(users.asString().contains(userLogin));
         assertTrue(users.asString().contains(role));
-        assertTrue(users.asString().contains("User"));
+        assertTrue(users.asString().contains("Пользователи"));
 
         Response usersContent = getPage("/admin/users/content?search=" + userLogin, sessionId);
         usersContent.then().statusCode(200);
@@ -563,7 +634,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         Response clients = getPage("/admin/clients?search=" + clientLogin, sessionId);
         clients.then().statusCode(200);
         assertTrue(clients.asString().contains(clientLogin));
-        assertTrue(clients.asString().contains("API client") || clients.asString().contains("API Client"));
+        assertTrue(clients.asString().contains("API-клиент"));
 
         Response clientsContent = getPage("/admin/clients/content?search=" + clientLogin, sessionId);
         clientsContent.then().statusCode(200);
@@ -573,39 +644,39 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         userDetail.then().statusCode(200);
         String userHtml = userDetail.asString();
         assertTrue(userHtml.contains(userLogin));
-        assertTrue(userHtml.contains("Reset password"));
+        assertTrue(userHtml.contains("Сбросить пароль"));
         assertTrue(userHtml.contains(role));
 
         Response clientDetail = getPage("/admin/principals/" + clientId, sessionId);
         clientDetail.then().statusCode(200);
         assertTrue(clientDetail.asString().contains(clientLogin));
-        assertTrue(clientDetail.asString().contains("Rotate client secret"));
+        assertTrue(clientDetail.asString().contains("Сменить секрет клиента"));
 
         Response roles = getPage("/admin/roles", sessionId);
         roles.then().statusCode(200);
-        assertTrue(roles.asString().contains("Roles &amp; Delegations") || roles.asString().contains("Roles & Delegations"));
+        assertTrue(roles.asString().contains("Роли и делегирования"));
         assertTrue(roles.asString().contains(role));
-        assertTrue(roles.asString().contains("Hierarchy view"));
+        assertTrue(roles.asString().contains("Иерархия делегирований"));
 
         Response rules = getPage("/admin/rules?role=admin&roleService=keymaster&publicService=keymaster", sessionId);
         rules.then().statusCode(200);
-        assertTrue(rules.asString().contains("Role rules"));
-        assertTrue(rules.asString().contains("Public rules"));
+        assertTrue(rules.asString().contains("Правила ролей"));
+        assertTrue(rules.asString().contains("Публичные правила"));
         assertTrue(rules.asString().contains("/api/keymaster/v1/admin/**") || rules.asString().contains("/api/keymaster/v1/admin/"));
 
         Response rulesContent = getPage("/admin/rules/content?role=admin&roleService=keymaster&publicService=keymaster", sessionId);
         rulesContent.then().statusCode(200);
-        assertTrue(rulesContent.asString().contains("Role rules"));
+        assertTrue(rulesContent.asString().contains("Правила ролей"));
         assertFalse(rulesContent.asString().contains("<html"));
 
         Response keys = getPage("/admin/keys", sessionId);
         keys.then().statusCode(200);
-        assertTrue(keys.asString().contains("Key lifecycle"));
-        assertTrue(keys.asString().contains("Signing Keys"));
+        assertTrue(keys.asString().contains("Жизненный цикл ключей"));
+        assertTrue(keys.asString().contains("Ключи подписи"));
 
         Response audit = getPage("/admin/audit?action=role.created&targetType=role", sessionId);
         audit.then().statusCode(200);
-        assertTrue(audit.asString().contains("Audit Log"));
+        assertTrue(audit.asString().contains("Журнал аудита"));
         assertTrue(audit.asString().contains("role.created"));
 
         Response auditContent = getPage("/admin/audit/content?action=role.created&targetType=role", sessionId);
@@ -670,7 +741,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         try {
             Response users = getPage("/admin/users?search=" + login, sessionId);
             users.then().statusCode(200);
-            assertTrue(users.asString().contains("User created"));
+            assertTrue(users.asString().contains("Пользователь создан"));
             assertTrue(users.asString().contains(login));
 
             Response assign = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/roles/assign",
@@ -685,7 +756,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response detail = getPage("/admin/principals/" + userId, sessionId);
             detail.then().statusCode(200);
-            assertTrue(detail.asString().contains("Role assigned"));
+            assertTrue(detail.asString().contains("Роль назначена"));
             assertTrue(detail.asString().contains(role));
 
             Response revoke = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/roles/revoke",
@@ -722,7 +793,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response reLogout = getPage("/admin/users", sessionId);
             reLogout.then().statusCode(200);
-            assertTrue(reLogout.asString().contains("Password reset"));
+            assertTrue(reLogout.asString().contains("Пароль сброшен"));
         } finally {
             cleanupPrincipal(userId);
         }
@@ -800,7 +871,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response roles = getPage("/admin/roles", sessionId);
             roles.then().statusCode(200);
-            assertTrue(roles.asString().contains("Delegation added"));
+            assertTrue(roles.asString().contains("Делегирование добавлено"));
             assertTrue(roles.asString().contains(manager));
             assertTrue(roles.asString().contains(assignable));
 
@@ -849,7 +920,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
             roles.then().statusCode(200);
             String rolesHtml = roles.asString();
             assertTrue(rolesHtml.contains("data-rule-reminder"));
-            assertTrue(rolesHtml.contains("Delegated user management needs explicit gateway rules"));
+            assertTrue(rolesHtml.contains("Делегированное управление пользователями требует явных правил шлюза"));
             assertTrue(rolesHtml.contains(manager));
             assertTrue(rolesHtml.contains("POST /api/keymaster/v1/admin/users"));
             assertTrue(rolesHtml.contains("PUT /api/keymaster/v1/admin/users/{id}/password"));
@@ -857,12 +928,12 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response clientPage = getPage("/admin/principals/" + clientId, sessionId);
             clientPage.then().statusCode(200);
-            assertTrue(clientPage.asString().contains("Manager role is missing gateway rules"));
+            assertTrue(clientPage.asString().contains("Для роли менеджера отсутствуют правила шлюза"));
             assertTrue(clientPage.asString().contains("PUT /api/keymaster/v1/admin/users/{id}/password"));
 
             Response clients = getPage("/admin/clients", sessionId);
             clients.then().statusCode(200);
-            assertTrue(clients.asString().contains("Delegated user management is not granted automatically"));
+            assertTrue(clients.asString().contains("Делегированное управление пользователями не предоставляется автоматически"));
             assertTrue(clients.asString().contains(
                     "PUT /api/keymaster/v1/admin/users/&#123;id&#125;/password"));
 
@@ -936,7 +1007,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response rules = getPage("/admin/rules?role=" + role + "&roleService=keymaster", sessionId);
             rules.then().statusCode(200);
-            assertTrue(rules.asString().contains("Role rule added"));
+            assertTrue(rules.asString().contains("Правило роли добавлено"));
             assertTrue(rules.asString().contains(rolePath));
 
             UUID roleRuleId = java.util.UUID.fromString(scalarString("""
@@ -969,7 +1040,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
 
             Response publicRules = getPage("/admin/rules?publicService=keymaster", sessionId);
             publicRules.then().statusCode(200);
-            assertTrue(publicRules.asString().contains("Public rule added"));
+            assertTrue(publicRules.asString().contains("Публичное правило добавлено"));
             assertTrue(publicRules.asString().contains(publicPath));
 
             UUID publicRuleId = java.util.UUID.fromString(scalarString("""

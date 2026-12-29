@@ -1,17 +1,17 @@
 {#include admin/base}
-{#title}Roles &amp; Delegations · KeyMaster Admin{/title}
+{#title}{t.get('roles.title')} · {t.get('app.title')}{/title}
 {#content}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Roles &amp; Delegations</h1>
+    <h1 class="page-title">{t.get('roles.title')}</h1>
     <p class="page-subtitle">{pageSubtitle}</p>
   </div>
   <div class="page-actions">
     <button type="button" class="btn btn-secondary" data-modal-open="create-delegation">
-      <i data-lucide="git-branch-plus"></i><span>Add delegation</span>
+      <i data-lucide="git-branch-plus"></i><span>{t.get('roles.addDelegation')}</span>
     </button>
     <button type="button" class="btn btn-primary" data-modal-open="create-role">
-      <i data-lucide="plus"></i><span>New role</span>
+      <i data-lucide="plus"></i><span>{t.get('roles.newRole')}</span>
     </button>
   </div>
 </div>
@@ -21,21 +21,21 @@
   <div class="flex items-start gap-2.5">
     <i data-lucide="alert-triangle" class="mt-0.5 shrink-0"></i>
     <div class="space-y-2">
-      <p><span class="font-semibold">Delegated user management needs explicit gateway rules.</span>
-        Manager roles without them can still be delegated, but requests through the gateway to the admin API will be denied.</p>
+      <p><span class="font-semibold">{t.get('roles.reminderTitle')}</span>
+        {t.get('roles.reminderBody')}</p>
       <ul class="space-y-1.5">
         {#for reminder in delegationRuleReminders}
           <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span class="role-chip">{reminder.role}</span>
-            <span>missing:</span>
+            <span>{t.get('principal.missing')}</span>
             {#for rule in reminder.missingRules}
               <code class="rounded bg-slate-950/40 px-1.5 py-0.5 font-mono text-[11px]">{rule}</code>
             {/for}
-            <a href="{reminder.rulesUrl}" class="font-medium underline underline-offset-2 hover:text-cyan-200">Open access rules</a>
+            <a href="{reminder.rulesUrl}" class="font-medium underline underline-offset-2 hover:text-cyan-200">{t.get('principal.openAccessRules')}</a>
           </li>
         {/for}
       </ul>
-      <p>Add these rules on Access Rules for <span class="font-mono">service=keymaster</span>. Backend delegation checks still apply to every operation.</p>
+      <p>{t.get('roles.addRulesOnAccessRules')} <span class="font-mono">service=keymaster</span>{t.get('principal.reminderFooterSuffix')}</p>
     </div>
   </div>
 </section>
@@ -44,16 +44,16 @@
 <section class="card">
   <div class="card-header">
     <div>
-      <h2 class="card-title"><i data-lucide="shield"></i><span>Roles</span></h2>
-      <p class="card-subtitle">Protected system roles cannot be renamed, deleted or delegated</p>
+      <h2 class="card-title"><i data-lucide="shield"></i><span>{t.get('roles.rolesTitle')}</span></h2>
+      <p class="card-subtitle">{t.get('roles.rolesSubtitle')}</p>
     </div>
-    <span class="badge badge-slate">{roles.size} total</span>
+    <span class="badge badge-slate">{t.fmt1('roles.total', roles.size)}</span>
   </div>
 
   {#if roles.isEmpty}
     <div class="empty-state">
       <i data-lucide="shield"></i>
-      <p>No roles defined.</p>
+      <p>{t.get('roles.noRoles')}</p>
     </div>
   {#else}
     <div class="card-body grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -66,21 +66,21 @@
             </div>
             <div class="flex flex-wrap justify-end gap-1">
               {#if role.protectedRole}
-                <span class="badge badge-amber">protected</span>
+                <span class="badge badge-amber">{t.get('roles.protected')}</span>
               {/if}
               {#if role.admin}
-                <span class="badge badge-purple">admin</span>
+                <span class="badge badge-purple">{t.get('roles.admin')}</span>
               {/if}
               {#if role.account}
-                <span class="badge badge-slate">account</span>
+                <span class="badge badge-slate">{t.get('roles.account')}</span>
               {/if}
             </div>
           </div>
-          <p class="role-card-description">{#if role.description}{role.description}{#else}<span class="muted">No description</span>{/if}</p>
+          <p class="role-card-description">{#if role.description}{role.description}{#else}<span class="muted">{t.get('roles.noDescription')}</span>{/if}</p>
           <div class="role-card-footer">
             <span class="mono muted">{ui:date(role.createdAt)}</span>
             <a href="/admin/rules?role={role.name}" class="inline-flex items-center gap-1 font-medium text-cyan-300 hover:text-cyan-200">
-              <i data-lucide="route"></i><span>View rules</span>
+              <i data-lucide="route"></i><span>{t.get('roles.viewRules')}</span>
             </a>
           </div>
         </article>
@@ -93,25 +93,25 @@
   <section class="card">
     <div class="card-header">
       <div>
-        <h2 class="card-title"><i data-lucide="git-branch"></i><span>Delegations</span></h2>
-        <p class="card-subtitle">Manager roles may assign their delegated roles to principals</p>
+        <h2 class="card-title"><i data-lucide="git-branch"></i><span>{t.get('roles.delegationsTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('roles.delegationsSubtitle')}</p>
       </div>
       <span class="badge badge-slate">{delegations.size}</span>
     </div>
     {#if delegations.isEmpty}
       <div class="empty-state">
         <i data-lucide="git-branch"></i>
-        <p>No delegations configured.</p>
+        <p>{t.get('roles.noDelegations')}</p>
       </div>
     {#else}
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Manager role</th>
-              <th>Assignable role</th>
-              <th>Created</th>
-              <th class="text-right">Action</th>
+              <th>{t.get('roles.colManager')}</th>
+              <th>{t.get('roles.colAssignable')}</th>
+              <th>{t.get('principals.colCreated')}</th>
+              <th class="text-right">{t.get('roles.colAction')}</th>
             </tr>
           </thead>
           <tbody>
@@ -121,11 +121,11 @@
                 <td><span class="role-chip">{delegation.assignable}</span></td>
                 <td class="whitespace-nowrap mono text-slate-400">{ui:date(delegation.createdAt)}</td>
                 <td class="text-right">
-                  <form hx-post="/admin/delegations/delete" hx-confirm="Remove delegation '{delegation.manager}' → '{delegation.assignable}'?">
+                  <form hx-post="/admin/delegations/delete" hx-confirm="{t.fmt2('roles.removeConfirm', delegation.manager, delegation.assignable)}">
                     <input type="hidden" name="csrf" value="{csrfToken}">
                     <input type="hidden" name="manager" value="{delegation.manager}">
                     <input type="hidden" name="assignable" value="{delegation.assignable}">
-                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="trash-2"></i><span>Remove</span></button>
+                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="trash-2"></i><span>{t.get('roles.remove')}</span></button>
                   </form>
                 </td>
               </tr>
@@ -139,14 +139,14 @@
   <section class="card">
     <div class="card-header">
       <div>
-        <h2 class="card-title"><i data-lucide="network"></i><span>Hierarchy view</span></h2>
-        <p class="card-subtitle">Read-only view of manager → assignable relationships</p>
+        <h2 class="card-title"><i data-lucide="network"></i><span>{t.get('roles.hierarchyTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('roles.hierarchySubtitle')}</p>
       </div>
     </div>
     {#if delegationGroups.isEmpty}
       <div class="empty-state">
         <i data-lucide="network"></i>
-        <p>Delegation hierarchy is empty.</p>
+        <p>{t.get('roles.hierarchyEmpty')}</p>
       </div>
     {#else}
       <div class="card-body space-y-3">
@@ -173,26 +173,26 @@
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="create-role-title">Create role</h2>
-        <p class="modal-description">Roles group access rules and can be assigned to users and API clients.</p>
+        <h2 class="modal-title" id="create-role-title">{t.get('roles.createTitle')}</h2>
+        <p class="modal-description">{t.get('roles.createDescription')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <div class="field">
-        <label for="new-role-name" class="label">Role name</label>
+        <label for="new-role-name" class="label">{t.get('roles.name')}</label>
         <input id="new-role-name" name="name" type="text" class="input" required maxlength="64"
                pattern="[a-z0-9][a-z0-9._\-]&#123;0,63&#125;" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project.user">
-        <p class="field-help">1–64 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.</p>
+        <p class="field-help">{t.get('roles.nameHelp')}</p>
       </div>
       <div class="field">
-        <label for="new-role-description" class="label">Description</label>
-        <textarea id="new-role-description" name="description" class="textarea" required maxlength="1024" placeholder="What this role is used for"></textarea>
+        <label for="new-role-description" class="label">{t.get('roles.description')}</label>
+        <textarea id="new-role-description" name="description" class="textarea" required maxlength="1024" placeholder="{t.get('roles.descriptionPlaceholder')}"></textarea>
       </div>
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
-      <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i><span>Create role</span></button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i><span>{t.get('roles.createSubmit')}</span></button>
     </div>
   </form>
 </div>
@@ -202,42 +202,42 @@
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="create-delegation-title">Add delegation</h2>
-        <p class="modal-description">Allow a manager role to assign another non-protected role.</p>
+        <h2 class="modal-title" id="create-delegation-title">{t.get('roles.addDelegationTitle')}</h2>
+        <p class="modal-description">{t.get('roles.addDelegationDescription')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       {#if delegationRoles.size < 2}
-        <div class="warn-box">At least two non-protected roles are required to create a delegation.</div>
+        <div class="warn-box">{t.get('roles.delegationNeedRoles')}</div>
       {#else}
         <div class="form-grid">
           <div class="field">
-            <label for="delegation-manager" class="label">Manager role</label>
+            <label for="delegation-manager" class="label">{t.get('roles.managerRole')}</label>
             <select id="delegation-manager" name="manager" class="select" required>
-              <option value="" disabled selected>Select manager…</option>
+              <option value="" disabled selected>{t.get('roles.selectManager')}</option>
               {#for role in delegationRoles}
                 <option value="{role.name}">{role.name}</option>
               {/for}
             </select>
           </div>
           <div class="field">
-            <label for="delegation-assignable" class="label">Assignable role</label>
+            <label for="delegation-assignable" class="label">{t.get('roles.assignableRole')}</label>
             <select id="delegation-assignable" name="assignable" class="select" required>
-              <option value="" disabled selected>Select role…</option>
+              <option value="" disabled selected>{t.get('roles.selectRole')}</option>
               {#for role in delegationRoles}
                 <option value="{role.name}">{role.name}</option>
               {/for}
             </select>
           </div>
         </div>
-        <div class="info-box">Delegation chains and self-delegation are rejected by the server. Delegations to protected roles are not allowed. If the manager role is used by an API client or through the gateway, also grant it the delegated user management rules on Access Rules.</div>
+        <div class="info-box">{t.get('roles.delegationInfo')}</div>
       {/if}
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
       {#if delegationRoles.size >= 2}
-        <button type="submit" class="btn btn-primary"><i data-lucide="git-branch-plus"></i><span>Add delegation</span></button>
+        <button type="submit" class="btn btn-primary"><i data-lucide="git-branch-plus"></i><span>{t.get('roles.addDelegation')}</span></button>
       {/if}
     </div>
   </form>

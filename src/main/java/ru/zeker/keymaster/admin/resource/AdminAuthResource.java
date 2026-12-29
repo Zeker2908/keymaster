@@ -5,11 +5,13 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.admin.http.AdminHttp;
+import ru.zeker.keymaster.admin.i18n.AdminI18n;
 import ru.zeker.keymaster.admin.service.AdminSessionService;
 import ru.zeker.keymaster.admin.view.AdminError;
 import ru.zeker.keymaster.dto.request.LoginRequest;
 import ru.zeker.keymaster.util.Secrets;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
@@ -21,12 +23,42 @@ public class AdminAuthResource {
 
     private final AdminSessionService sessions;
     private final AdminHttp http;
+    private final AdminI18n i18n;
     private final Clock clock;
 
-    public AdminAuthResource(AdminSessionService sessions, AdminHttp http, Clock clock) {
+    public AdminAuthResource(AdminSessionService sessions, AdminHttp http, AdminI18n i18n, Clock clock) {
         this.sessions = sessions;
         this.http = http;
+        this.i18n = i18n;
         this.clock = clock;
+    }
+
+    public void language(RoutingContext ctx) {
+        String language = AdminI18n.normalizeLanguage(ctx.request().getParam("lang"));
+        String target = safeReturnPath(ctx.request().getParam("return"));
+        ctx.response().putHeader("Set-Cookie", i18n.languageCookie(language));
+        http.redirect(ctx, target, 303);
+    }
+
+    private static String safeReturnPath(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "/admin";
+        }
+        String value = raw.trim();
+        if (!value.startsWith("/") || value.startsWith("//")
+                || value.indexOf('\\') >= 0
+                || value.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
+            return "/admin";
+        }
+        try {
+            URI uri = URI.create(value);
+            if (uri.getScheme() != null || uri.getHost() != null) {
+                return "/admin";
+            }
+            return value;
+        } catch (IllegalArgumentException e) {
+            return "/admin";
+        }
     }
 
     public void root(RoutingContext ctx) {
@@ -62,7 +94,7 @@ public class AdminAuthResource {
     public void loginSubmit(RoutingContext ctx) {
         if (!http.validateSameOrigin(ctx)) {
             log.warn("Admin UI login rejected: invalid origin");
-            http.execute(ctx, renderLogin(ctx, 403, "Invalid request origin", null, false));
+            http.execute(ctx, renderLogin(ctx, 403, http.message(ctx, "login.error.invalidOrigin"), null, false));
             return;
         }
 
@@ -72,13 +104,13 @@ public class AdminAuthResource {
             if (password != null && !password.isEmpty()) {
                 Secrets.wipe(password.toCharArray());
             }
-            http.execute(ctx, renderLogin(ctx, 400, "Enter your login and password", login, false));
+            http.execute(ctx, renderLogin(ctx, 400, http.message(ctx, "login.error.credentialsRequired"), login, false));
             return;
         }
 
         if (login.length() > 128 || password.length() > 256) {
             Secrets.wipe(password.toCharArray());
-            http.execute(ctx, renderLogin(ctx, 400, "Invalid login or password", null, false));
+            http.execute(ctx, renderLogin(ctx, 400, http.message(ctx, "login.error.invalidCredentials"), null, false));
             return;
         }
 
@@ -105,8 +137,8 @@ public class AdminAuthResource {
         AdminError error = AdminError.from(failure);
         int status = error.status();
         String message = switch (status) {
-            case 403 -> "Administrator role is required to access the admin console";
-            case 429 -> "Too many login attempts. Try again later.";
+            case 403 -> http.message(ctx, "login.error.adminRequired");
+            case 429 -> http.message(ctx, "login.error.tooManyAttempts");
             default -> error.message();
         };
         if (status >= 500) {
@@ -129,7 +161,7 @@ public class AdminAuthResource {
     ) {
         ctx.response().setStatusCode(status);
         Map<String, Object> data = new HashMap<>();
-        data.put("pageTitle", "Sign in");
+        data.put("pageTitle", http.message(ctx, "login.title"));
         data.put("hasError", error != null);
         data.put("error", error == null ? "" : error);
         data.put("passwordChanged", passwordChanged);

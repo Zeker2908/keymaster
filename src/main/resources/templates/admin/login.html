@@ -1,32 +1,49 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Sign in · KeyMaster Admin</title>
+  <title>{t.get('login.pageTitle')}</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/images/favicon.svg">
   <link rel="stylesheet" href="/admin/assets/css/admin.css">
   <script src="/admin/assets/js/lucide.min.js" defer></script>
   <script src="/admin/assets/js/app.js" defer></script>
 </head>
-<body class="login-page" data-flash-type="" data-flash-message="">
+<body class="login-page"
+      data-flash-type=""
+      data-flash-message=""
+      data-i18n-request-failed="{t.get('js.requestFailed')}"
+      data-i18n-request-rejected="{t.get('js.requestRejected')}"
+      data-i18n-request-too-large="{t.get('js.requestTooLarge')}"
+      data-i18n-too-many-requests="{t.get('js.tooManyRequests')}"
+      data-i18n-copied="{t.get('js.copied')}"
+      data-i18n-clipboard-unavailable="{t.get('js.clipboardUnavailable')}"
+      data-i18n-network-error="{t.get('js.networkError')}"
+      data-i18n-timeout="{t.get('js.timeout')}"
+      data-i18n-swap-error="{t.get('js.swapError')}">
   <main class="login-card">
+    <form method="get" action="/language" class="lang-switch lang-switch-login" aria-label="{t.get('language.label')}">
+      <input type="hidden" name="return" value="{currentPath}">
+      <button type="submit" name="lang" value="ru" class="lang-option{#if language == 'ru'} lang-option-active{/if}" title="{t.get('language.ru')}">{t.get('language.short.ru')}</button>
+      <button type="submit" name="lang" value="en" class="lang-option{#if language == 'en'} lang-option-active{/if}" title="{t.get('language.en')}">{t.get('language.short.en')}</button>
+    </form>
+
     <div class="mb-7 flex items-center gap-3">
       <span class="brand-mark"><i data-lucide="shield-check"></i></span>
       <div>
         <p class="text-base font-semibold tracking-tight text-slate-50">KeyMaster Admin</p>
-        <p class="text-xs text-slate-500">Identity &amp; access console</p>
+        <p class="text-xs text-slate-500">{t.get('login.brandSub')}</p>
       </div>
     </div>
 
-    <h1 class="text-xl font-semibold tracking-tight text-slate-50">Sign in</h1>
-    <p class="mt-1.5 text-sm text-slate-400">Use an account with the <span class="mono text-cyan-300">admin</span> role to continue.</p>
+    <h1 class="text-xl font-semibold tracking-tight text-slate-50">{t.get('login.title')}</h1>
+    <p class="mt-1.5 text-sm text-slate-400">{t.get('login.subtitlePrefix')} <span class="mono text-cyan-300">admin</span> {t.get('login.subtitleSuffix')}</p>
 
     {#if passwordChanged}
       <div class="alert alert-success mt-5" role="status">
         <i data-lucide="check-circle-2"></i>
-        <span>Password changed. Sign in with your new password.</span>
+        <span>{t.get('login.passwordChanged')}</span>
       </div>
     {/if}
 
@@ -40,24 +57,24 @@
     <form method="post" action="/login" class="mt-6 space-y-4" autocomplete="off">
       <input type="hidden" name="csrf" value="">
       <div>
-        <label for="login" class="label">Login</label>
+        <label for="login" class="label">{t.get('login.login')}</label>
         <input id="login" name="login" type="text" class="input" value="{login}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus maxlength="64" placeholder="admin">
       </div>
       <div>
-        <label for="password" class="label">Password</label>
+        <label for="password" class="label">{t.get('login.password')}</label>
         <input id="password" name="password" type="password" class="input" autocomplete="current-password" required maxlength="128" placeholder="••••••••••••">
       </div>
       <button type="submit" class="btn btn-primary w-full">
-        <i data-lucide="log-in"></i><span>Sign in securely</span>
+        <i data-lucide="log-in"></i><span>{t.get('login.submit')}</span>
       </button>
     </form>
 
     <div class="info-box mt-6 flex items-start gap-2">
       <i data-lucide="lock"></i>
-      <span>Sessions are held in memory on the server. Credentials and JWTs never touch browser storage.</span>
+      <span>{t.get('login.securityNote')}</span>
     </div>
 
-    <p class="mt-6 text-center text-[11px] text-slate-600">KeyMaster v{appVersion} · Admin listener</p>
+    <p class="mt-6 text-center text-[11px] text-slate-600">KeyMaster v{appVersion} · {t.get('login.footerSuffix')}</p>
   </main>
 </body>
 </html>

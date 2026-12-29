@@ -51,11 +51,11 @@ public class AdminSecurityFilter implements Handler<RoutingContext> {
         AdminSession session = admin.session();
         if (http.isMutation(ctx.request().method())) {
             if (!http.validateSameOrigin(ctx)) {
-                reject(ctx, 403, "Invalid request origin");
+                reject(ctx, 403, http.message(ctx, "common.invalidOrigin"));
                 return;
             }
             if (!http.validCsrf(ctx, session)) {
-                reject(ctx, 403, "Invalid CSRF token");
+                reject(ctx, 403, http.message(ctx, "common.invalidCsrf"));
                 return;
             }
         }
@@ -105,6 +105,6 @@ public class AdminSecurityFilter implements Handler<RoutingContext> {
     }
 
     private static boolean isPublic(String path) {
-        return "/".equals(path) || "/login".equals(path);
+        return "/".equals(path) || "/login".equals(path) || "/language".equals(path);
     }
 }

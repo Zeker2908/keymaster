@@ -1,6 +1,11 @@
 (function () {
   'use strict';
 
+  function i18n(key, fallback) {
+    var value = document.body ? document.body.getAttribute('data-i18n-' + key) : null;
+    return value || fallback || '';
+  }
+
   function emitToast(type, message) {
     if (!message) {
       return;
@@ -54,8 +59,9 @@
   }
 
   function errorMessageFromXhr(xhr) {
+    var requestFailed = i18n('request-failed', 'Request failed');
     if (!xhr) {
-      return 'Request failed';
+      return requestFailed;
     }
     try {
       var parsed = JSON.parse(xhr.responseText);
@@ -66,15 +72,15 @@
       // Non-JSON error response; fall through to a generic message.
     }
     if (xhr.status === 403) {
-      return 'Request was rejected';
+      return i18n('request-rejected', 'Request was rejected');
     }
     if (xhr.status === 413) {
-      return 'Request body is too large';
+      return i18n('request-too-large', 'Request body is too large');
     }
     if (xhr.status === 429) {
-      return 'Too many requests. Please try again later.';
+      return i18n('too-many-requests', 'Too many requests. Please try again later.');
     }
-    return 'Request failed' + (xhr.status ? ' (HTTP ' + xhr.status + ')' : '');
+    return requestFailed + (xhr.status ? ' (HTTP ' + xhr.status + ')' : '');
   }
 
   function visibleModals() {
@@ -208,12 +214,12 @@
       var value = copy.getAttribute('data-copy') || '';
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(value).then(function () {
-          emitToast('success', 'Copied to clipboard');
+          emitToast('success', i18n('copied', 'Copied to clipboard'));
         }, function () {
-          emitToast('error', 'Clipboard is not available');
+          emitToast('error', i18n('clipboard-unavailable', 'Clipboard is not available'));
         });
       } else {
-        emitToast('error', 'Clipboard is not available');
+        emitToast('error', i18n('clipboard-unavailable', 'Clipboard is not available'));
       }
     }
   });
@@ -256,15 +262,15 @@
   });
 
   document.addEventListener('htmx:sendError', function () {
-    emitToast('error', 'Network error — the request could not be sent');
+    emitToast('error', i18n('network-error', 'Network error — the request could not be sent'));
   });
 
   document.addEventListener('htmx:timeout', function () {
-    emitToast('error', 'Request timed out');
+    emitToast('error', i18n('timeout', 'Request timed out'));
   });
 
   document.addEventListener('htmx:swapError', function () {
-    emitToast('error', 'Could not update the page');
+    emitToast('error', i18n('swap-error', 'Could not update the page'));
   });
 
   document.addEventListener('htmx:afterSwap', function (event) {

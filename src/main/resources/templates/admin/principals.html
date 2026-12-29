@@ -1,5 +1,5 @@
 {#include admin/base}
-{#title}{pageTitle} · KeyMaster Admin{/title}
+{#title}{pageTitle} · {t.get('app.title')}{/title}
 {#content}
 <div class="page-header">
   <div>
@@ -9,7 +9,7 @@
   <div class="page-actions">
     <button type="button" class="btn btn-primary" data-modal-open="create-principal">
       <i data-lucide="plus"></i>
-      <span>{#if isUser}New user{#else}New API client{/if}</span>
+      <span>{#if isUser}{t.get('principals.newUser')}{#else}{t.get('principals.newClient')}{/if}</span>
     </button>
   </div>
 </div>
@@ -17,17 +17,17 @@
 <section class="card">
   <form class="filter-bar" method="get" action="{pageUrl}">
     <div class="filter-field">
-      <label for="principal-search" class="label">Search</label>
+      <label for="principal-search" class="label">{t.get('principals.search')}</label>
       <input id="principal-search" name="search" type="search" class="input" value="{search}"
-             placeholder="{#if isUser}Search users by login…{#else}Search clients by ID…{/if}"
+             placeholder="{#if isUser}{t.get('principals.searchUsersPlaceholder')}{#else}{t.get('principals.searchClientsPlaceholder')}{/if}"
              hx-get="{contentUrl}" hx-target="#principals-content" hx-swap="innerHTML"
              hx-trigger="input changed delay:350ms, search" hx-include="closest form">
     </div>
     <button type="submit" class="btn btn-secondary" hx-get="{contentUrl}" hx-target="#principals-content" hx-swap="innerHTML" hx-include="closest form">
-      <i data-lucide="search"></i><span>Filter</span>
+      <i data-lucide="search"></i><span>{t.get('principals.filter')}</span>
     </button>
     {#if search}
-      <a href="{pageUrl}" class="btn btn-ghost">Clear</a>
+      <a href="{pageUrl}" class="btn btn-ghost">{t.get('principals.clear')}</a>
     {/if}
   </form>
 
@@ -42,27 +42,27 @@
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="create-user-title">Create user</h2>
-        <p class="modal-description">Create a local account and optionally assign project roles.</p>
+        <h2 class="modal-title" id="create-user-title">{t.get('principals.createUserTitle')}</h2>
+        <p class="modal-description">{t.get('principals.createUserDescription')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <div class="field">
-        <label for="new-user-login" class="label">Login</label>
+        <label for="new-user-login" class="label">{t.get('common.login')}</label>
         <input id="new-user-login" name="login" type="text" class="input" required minlength="3" maxlength="64"
                pattern="[a-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project.user">
-        <p class="field-help">3–64 lowercase letters, digits, dots, underscores or hyphens.</p>
+        <p class="field-help">{t.get('principals.loginHelp')}</p>
       </div>
       <div class="field">
-        <label for="new-user-password" class="label">Password</label>
+        <label for="new-user-password" class="label">{t.get('common.password')}</label>
         <input id="new-user-password" name="password" type="password" class="input" required maxlength="128" autocomplete="new-password">
-        <p class="field-help">Must satisfy the configured password policy.</p>
+        <p class="field-help">{t.get('principals.passwordHelp')}</p>
       </div>
       <div>
-        <span class="label">Roles</span>
+        <span class="label">{t.get('common.roles')}</span>
         {#if availableRoles.isEmpty}
-          <p class="muted text-xs">No assignable roles exist yet. Create roles first or assign them later.</p>
+          <p class="muted text-xs">{t.get('principals.noAssignableRoles')}</p>
         {#else}
           <div class="checkbox-grid">
             {#for role in availableRoles}
@@ -78,12 +78,12 @@
             {/for}
           </div>
         {/if}
-        <p class="field-help">The <span class="mono">account</span> role is assigned automatically.</p>
+        <p class="field-help">{t.get('principals.accountRolePrefix')} <span class="mono">account</span> {t.get('principals.accountRoleSuffix')}</p>
       </div>
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
-      <button type="submit" class="btn btn-primary"><i data-lucide="user-plus"></i><span>Create user</span></button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="user-plus"></i><span>{t.get('principals.createUser')}</span></button>
     </div>
   </form>
 </div>
@@ -93,22 +93,22 @@
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="create-client-title">Create API client</h2>
-        <p class="modal-description">The generated client secret is shown once after creation.</p>
+        <h2 class="modal-title" id="create-client-title">{t.get('principals.createClientTitle')}</h2>
+        <p class="modal-description">{t.get('principals.createClientDescription')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <div class="field">
-        <label for="new-client-id" class="label">Client ID</label>
+        <label for="new-client-id" class="label">{t.get('principals.clientId')}</label>
         <input id="new-client-id" name="clientId" type="text" class="input" required minlength="3" maxlength="64"
                pattern="[a-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project-backend">
-        <p class="field-help">3–64 lowercase letters, digits, dots, underscores or hyphens.</p>
+        <p class="field-help">{t.get('principals.loginHelp')}</p>
       </div>
       <div>
-        <span class="label">Roles</span>
+        <span class="label">{t.get('common.roles')}</span>
         {#if availableRoles.isEmpty}
-          <p class="muted text-xs">No roles are available for API clients yet.</p>
+          <p class="muted text-xs">{t.get('principals.noClientRoles')}</p>
         {#else}
           <div class="checkbox-grid">
             {#for role in availableRoles}
@@ -124,24 +124,24 @@
             {/for}
           </div>
         {/if}
-        <p class="field-help">Protected system roles cannot be assigned to API clients.</p>
+        <p class="field-help">{t.get('principals.protectedRolesNote')}</p>
         <div class="info-box mt-3 space-y-1.5" role="note">
-          <p><span class="font-medium">Delegated user management is not granted automatically.</span></p>
-          <p>To let this client create users or reset their passwords through the gateway, add explicit rules for <span class="font-mono">service=keymaster</span> on
-            <a href="/admin/rules" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">Access Rules</a>:</p>
+          <p><span class="font-medium">{t.get('principals.delegationNoteTitle')}</span></p>
+          <p>{t.get('principals.delegationNotePrefix')} <span class="font-mono">service=keymaster</span> {t.get('principals.delegationNoteOn')}
+            <a href="/admin/rules" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">{t.get('nav.rules')}</a>:</p>
           <ul class="ml-4 list-disc space-y-0.5 font-mono text-[11px]">
             <li>POST /api/keymaster/v1/admin/users</li>
             <li>PUT /api/keymaster/v1/admin/users/&#123;id&#125;/password</li>
           </ul>
-          <p>Configure role delegations separately on
-            <a href="/admin/roles" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">Roles &amp; Delegations</a>.
-            The backend still enforces delegated roles for every operation.</p>
+          <p>{t.get('principals.delegationNoteRolesPrefix')}
+            <a href="/admin/roles" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">{t.get('nav.roles')}</a>.
+            {t.get('principals.delegationNoteRolesSuffix')}</p>
         </div>
       </div>
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
-      <button type="submit" class="btn btn-primary"><i data-lucide="server"></i><span>Create client</span></button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="server"></i><span>{t.get('principals.createClient')}</span></button>
     </div>
   </form>
 </div>

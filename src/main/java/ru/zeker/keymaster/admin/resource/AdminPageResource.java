@@ -62,8 +62,8 @@ public class AdminPageResource {
     public void dashboard(RoutingContext ctx) {
         http.execute(ctx, queries.dashboard()
                 .flatMap(view -> {
-                    Map<String, Object> data = base("dashboard", "Dashboard",
-                            "Live operational overview of KeyMaster");
+                    Map<String, Object> data = base("dashboard", "dashboard.title",
+                            "dashboard.subtitle");
                     data.put("dashboard", view);
                     return http.renderPage(ctx, "admin/dashboard", data);
                 }));
@@ -104,10 +104,10 @@ public class AdminPageResource {
                 boolean users = kind == PrincipalKind.USER;
                 Map<String, Object> data = base(
                         users ? "users" : "clients",
-                        users ? "Users" : "API Clients",
+                        users ? "nav.users" : "nav.clients",
                         users
-                                ? "Create accounts, manage roles, block access and reset passwords"
-                                : "Manage machine identities, rotate secrets and control access"
+                                ? "principals.usersSubtitle"
+                                : "principals.clientsSubtitle"
                 );
                 data.put("kind", users ? "users" : "clients");
                 data.put("isUser", users);
@@ -156,8 +156,8 @@ public class AdminPageResource {
                             .toList();
                     Map<String, Object> data = base(
                             user ? "users" : "clients",
-                            principal.login(),
-                            (user ? "User" : "API client") + " · " + principal.id()
+                            null,
+                            null
                     );
                     data.put("principal", principal);
                     data.put("isUser", user);
@@ -165,7 +165,6 @@ public class AdminPageResource {
                     data.put("availableRoles", availableRoles);
                     data.put("ruleReminders", ruleReminders);
                     data.put("backUrl", user ? "/admin/users" : "/admin/clients");
-                    data.put("backLabel", user ? "Back to users" : "Back to API clients");
                     return http.renderPage(ctx, "admin/principal-detail", data);
                 });
             });
@@ -180,8 +179,8 @@ public class AdminPageResource {
                         queries.delegationRuleReminders().flatMap(ruleReminders -> {
                             Map<String, Object> data = base(
                                     "roles",
-                                    "Roles & Delegations",
-                                    "Define roles, inspect grants and control who can delegate access"
+                                    "roles.title",
+                                    "roles.subtitle"
                             );
                             data.put("roles", roles);
                             data.put("delegations", delegations);
@@ -218,8 +217,8 @@ public class AdminPageResource {
                                                 .flatMap(publicServices -> {
                                                     Map<String, Object> data = base(
                                                             "rules",
-                                                            "Access Rules",
-                                                            "Role grants and public endpoints across gateway services"
+                                                            "rules.title",
+                                                            "rules.subtitle"
                                                     );
                                                     data.put("allRoles", roles);
                                                     data.put("assignableRoles",
@@ -262,8 +261,8 @@ public class AdminPageResource {
                     List<SigningKeyResponse> keys = views.stream().map(SigningKeyResponse::from).toList();
                     Map<String, Object> data = base(
                             "keys",
-                            "Signing Keys",
-                            "Public metadata and lifecycle of JWT signing keys — no private material is exposed"
+                            "keys.title",
+                            "keys.subtitle"
                     );
                     data.put("keys", keys);
                     data.put("allowedAlgorithms", signingConfig.allowedAlgorithms());
@@ -299,8 +298,8 @@ public class AdminPageResource {
                 .flatMap(result -> {
                     Map<String, Object> data = base(
                             "audit",
-                            "Audit Log",
-                            "Append-only trail of administrative and scheduled changes"
+                            "audit.title",
+                            "audit.subtitle"
                     );
                     data.put("auditPage", result);
                     data.put("actions", Arrays.stream(AuditAction.values()).map(AuditAction::code).toList());
@@ -330,11 +329,15 @@ public class AdminPageResource {
         http.execute(ctx, render);
     }
 
-    private static Map<String, Object> base(String active, String pageTitle, String pageSubtitle) {
+    private static Map<String, Object> base(String active, String pageTitleKey, String pageSubtitleKey) {
         Map<String, Object> data = new HashMap<>();
         data.put("active", active);
-        data.put("pageTitle", pageTitle);
-        data.put("pageSubtitle", pageSubtitle);
+        if (pageTitleKey != null) {
+            data.put("pageTitleKey", pageTitleKey);
+        }
+        if (pageSubtitleKey != null) {
+            data.put("pageSubtitleKey", pageSubtitleKey);
+        }
         return data;
     }
 

@@ -1,13 +1,13 @@
 {#include admin/base}
-{#title}Audit Log · KeyMaster Admin{/title}
+{#title}{t.get('audit.title')} · {t.get('app.title')}{/title}
 {#content}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Audit Log</h1>
-    <p class="page-subtitle">{pageSubtitle}. Only successful mutations are recorded by the current audit pipeline.</p>
+    <h1 class="page-title">{t.get('audit.title')}</h1>
+    <p class="page-subtitle">{pageSubtitle}. {t.get('audit.subtitleExtra')}</p>
   </div>
   <div class="page-actions">
-    <a href="/admin/audit" class="btn btn-ghost"><i data-lucide="refresh-cw"></i><span>Reset filters</span></a>
+    <a href="/admin/audit" class="btn btn-ghost"><i data-lucide="refresh-cw"></i><span>{t.get('audit.resetFilters')}</span></a>
   </div>
 </div>
 
@@ -15,10 +15,10 @@
   <form class="filter-bar" method="get" action="/admin/audit"
         hx-get="/admin/audit/content" hx-target="#audit-content" hx-swap="innerHTML">
     <div class="filter-field">
-      <label for="audit-action" class="label">Action</label>
+      <label for="audit-action" class="label">{t.get('audit.action')}</label>
       <select id="audit-action" name="action" class="select"
               hx-get="/admin/audit/content" hx-trigger="change" hx-target="#audit-content" hx-swap="innerHTML" hx-include="closest form">
-        <option value="">All actions</option>
+        <option value="">{t.get('audit.allActions')}</option>
         {#for code in actions}
           {#if action == code}
             <option value="{code}" selected>{code}</option>
@@ -30,17 +30,17 @@
     </div>
 
     <div class="filter-field">
-      <label for="audit-actor" class="label">Actor UUID</label>
+      <label for="audit-actor" class="label">{t.get('audit.actor')}</label>
       <input id="audit-actor" name="actor" type="text" class="input" value="{actor}" placeholder="00000000-0000-…"
              autocomplete="off" spellcheck="false"
              hx-get="/admin/audit/content" hx-trigger="change, search" hx-target="#audit-content" hx-swap="innerHTML" hx-include="closest form">
     </div>
 
     <div class="filter-field">
-      <label for="audit-target" class="label">Target type</label>
+      <label for="audit-target" class="label">{t.get('audit.targetType')}</label>
       <select id="audit-target" name="targetType" class="select"
               hx-get="/admin/audit/content" hx-trigger="change" hx-target="#audit-content" hx-swap="innerHTML" hx-include="closest form">
-        <option value="">All targets</option>
+        <option value="">{t.get('audit.allTargets')}</option>
         {#for type in targetTypes}
           {#if targetType == type}
             <option value="{type}" selected>{type}</option>
@@ -52,19 +52,19 @@
     </div>
 
     <div class="filter-field">
-      <label for="audit-from" class="label">From (UTC)</label>
+      <label for="audit-from" class="label">{t.get('audit.from')}</label>
       <input id="audit-from" name="from" type="date" class="input" value="{from}"
              hx-get="/admin/audit/content" hx-trigger="change" hx-target="#audit-content" hx-swap="innerHTML" hx-include="closest form">
     </div>
 
     <div class="filter-field">
-      <label for="audit-to" class="label">To (UTC)</label>
+      <label for="audit-to" class="label">{t.get('audit.to')}</label>
       <input id="audit-to" name="to" type="date" class="input" value="{to}"
              hx-get="/admin/audit/content" hx-trigger="change" hx-target="#audit-content" hx-swap="innerHTML" hx-include="closest form">
     </div>
 
     <button type="submit" class="btn btn-secondary" hx-get="/admin/audit/content" hx-target="#audit-content" hx-swap="innerHTML" hx-include="closest form">
-      <i data-lucide="filter"></i><span>Apply</span>
+      <i data-lucide="filter"></i><span>{t.get('audit.apply')}</span>
     </button>
   </form>
 

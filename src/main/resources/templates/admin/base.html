@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <meta name="htmx-config" content='{"allowEval":false,"selfRequestsOnly":true,"includeIndicatorStyles":false}'>
-  <title>{#insert title}KeyMaster Admin{/}</title>
+  <title>{#insert title}{t.get('app.title')}{/}</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/images/favicon.svg">
   <link rel="stylesheet" href="/admin/assets/css/admin.css">
   <script src="/admin/assets/js/htmx.min.js" defer></script>
@@ -13,56 +13,69 @@
   <script src="/admin/assets/js/alpine-csp.min.js" defer></script>
   <script src="/admin/assets/js/lucide.min.js" defer></script>
 </head>
-<body class="app-shell" hx-history="false" hx-headers='{"X-CSRF-Token":"{csrfToken}"}' data-flash-type="{flashType}" data-flash-message="{flashMessage}"{#if hasFlash} data-flash-active="true"{/if}>
+<body class="app-shell"
+      hx-history="false"
+      hx-headers='{"X-CSRF-Token":"{csrfToken}"}'
+      data-flash-type="{flashType}"
+      data-flash-message="{flashMessage}"{#if hasFlash} data-flash-active="true"{/if}
+      data-i18n-request-failed="{t.get('js.requestFailed')}"
+      data-i18n-request-rejected="{t.get('js.requestRejected')}"
+      data-i18n-request-too-large="{t.get('js.requestTooLarge')}"
+      data-i18n-too-many-requests="{t.get('js.tooManyRequests')}"
+      data-i18n-copied="{t.get('js.copied')}"
+      data-i18n-clipboard-unavailable="{t.get('js.clipboardUnavailable')}"
+      data-i18n-network-error="{t.get('js.networkError')}"
+      data-i18n-timeout="{t.get('js.timeout')}"
+      data-i18n-swap-error="{t.get('js.swapError')}">
   <div class="flex min-h-screen">
-    <aside class="sidebar" aria-label="Admin navigation">
+    <aside class="sidebar" aria-label="{t.get('nav.ariaLabel')}">
       <a href="/admin" class="brand">
         <span class="brand-mark"><i data-lucide="shield-check"></i></span>
         <span class="brand-text">
           <span class="brand-name block">KeyMaster</span>
-          <span class="brand-sub block">Admin Console</span>
+          <span class="brand-sub block">{t.get('app.brandSub')}</span>
         </span>
       </a>
 
-      <nav class="nav-scroll" aria-label="Sections">
-        <p class="nav-section-title">Overview</p>
+      <nav class="nav-scroll" aria-label="{t.get('nav.sections')}">
+        <p class="nav-section-title">{t.get('nav.overview')}</p>
         <a href="/admin" class="{ui:nav(active, 'dashboard')}">
-          <i data-lucide="layout-dashboard"></i><span class="nav-label">Dashboard</span>
+          <i data-lucide="layout-dashboard"></i><span class="nav-label">{t.get('nav.dashboard')}</span>
         </a>
 
-        <p class="nav-section-title mt-5">Identity</p>
+        <p class="nav-section-title mt-5">{t.get('nav.identity')}</p>
         <a href="/admin/users" class="{ui:nav(active, 'users')}">
-          <i data-lucide="users"></i><span class="nav-label">Users</span>
+          <i data-lucide="users"></i><span class="nav-label">{t.get('nav.users')}</span>
         </a>
         <a href="/admin/clients" class="{ui:nav(active, 'clients')}">
-          <i data-lucide="server"></i><span class="nav-label">API Clients</span>
+          <i data-lucide="server"></i><span class="nav-label">{t.get('nav.clients')}</span>
         </a>
 
-        <p class="nav-section-title mt-5">Access Control</p>
+        <p class="nav-section-title mt-5">{t.get('nav.accessControl')}</p>
         <a href="/admin/roles" class="{ui:nav(active, 'roles')}">
-          <i data-lucide="shield"></i><span class="nav-label">Roles &amp; Delegations</span>
+          <i data-lucide="shield"></i><span class="nav-label">{t.get('nav.roles')}</span>
         </a>
         <a href="/admin/rules" class="{ui:nav(active, 'rules')}">
-          <i data-lucide="route"></i><span class="nav-label">Access Rules</span>
+          <i data-lucide="route"></i><span class="nav-label">{t.get('nav.rules')}</span>
         </a>
 
-        <p class="nav-section-title mt-5">Cryptography</p>
+        <p class="nav-section-title mt-5">{t.get('nav.cryptography')}</p>
         <a href="/admin/keys" class="{ui:nav(active, 'keys')}">
-          <i data-lucide="key-round"></i><span class="nav-label">Signing Keys</span>
+          <i data-lucide="key-round"></i><span class="nav-label">{t.get('nav.keys')}</span>
         </a>
 
-        <p class="nav-section-title mt-5">Observability</p>
+        <p class="nav-section-title mt-5">{t.get('nav.observability')}</p>
         <a href="/admin/audit" class="{ui:nav(active, 'audit')}">
-          <i data-lucide="scroll-text"></i><span class="nav-label">Audit Log</span>
+          <i data-lucide="scroll-text"></i><span class="nav-label">{t.get('nav.audit')}</span>
         </a>
       </nav>
 
       <div class="sidebar-footer">
         <div class="sidebar-note">
           <div class="mb-1 flex items-center gap-1.5 font-medium text-slate-300">
-            <i data-lucide="lock"></i><span>Private session</span>
+            <i data-lucide="lock"></i><span>{t.get('app.privateSession')}</span>
           </div>
-          Tokens stay on the server. The browser only holds an HttpOnly session cookie.
+          {t.get('app.privateSessionNote')}
         </div>
       </div>
     </aside>
@@ -70,16 +83,22 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-title">
-          <strong>KeyMaster</strong> <span class="mx-1 text-slate-600">/</span> Admin <span class="ml-2 rounded-md border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">v{appVersion}</span>
+          <strong>KeyMaster</strong> <span class="mx-1 text-slate-600">/</span> {t.get('app.admin')} <span class="ml-2 rounded-md border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">v{appVersion}</span>
         </div>
 
         <div class="topbar-actions">
+          <form method="get" action="/language" class="lang-switch" aria-label="{t.get('language.label')}">
+            <input type="hidden" name="return" value="{currentPath}">
+            <button type="submit" name="lang" value="ru" class="lang-option{#if language == 'ru'} lang-option-active{/if}" title="{t.get('language.ru')}">{t.get('language.short.ru')}</button>
+            <button type="submit" name="lang" value="en" class="lang-option{#if language == 'en'} lang-option-active{/if}" title="{t.get('language.en')}">{t.get('language.short.en')}</button>
+          </form>
+
           <div class="relative" x-data="userMenu" @keydown.escape.window="close" @click.outside="close">
             <button type="button" class="flex items-center gap-2.5 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-left transition-colors hover:border-slate-700" @click="toggle" :aria-expanded="open" aria-haspopup="menu">
               <span class="avatar">{ui:initials(currentAdmin)}</span>
               <span class="hidden sm:block">
                 <span class="block text-xs font-medium text-slate-200">{currentAdmin}</span>
-                <span class="block text-[10px] text-slate-500">Administrator</span>
+                <span class="block text-[10px] text-slate-500">{t.get('app.administrator')}</span>
               </span>
               <i data-lucide="chevron-down" class="text-slate-500"></i>
             </button>
@@ -97,12 +116,12 @@
                 </div>
                 <div class="pt-1.5">
                   <button type="button" class="dropdown-item w-full" role="menuitem" data-modal-open="change-password" @click="close">
-                    <i data-lucide="key-round"></i><span>Change password</span>
+                    <i data-lucide="key-round"></i><span>{t.get('app.changePassword')}</span>
                   </button>
                   <form method="post" action="/logout">
                     <input type="hidden" name="csrf" value="{csrfToken}">
                     <button type="submit" class="dropdown-item w-full text-rose-300 hover:text-rose-200" role="menuitem">
-                      <i data-lucide="log-out"></i><span>Sign out</span>
+                      <i data-lucide="log-out"></i><span>{t.get('app.signOut')}</span>
                     </button>
                   </form>
                 </div>
@@ -123,30 +142,30 @@
       <input type="hidden" name="csrf" value="{csrfToken}">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title" id="change-password-title">Change administrator password</h2>
-          <p class="modal-description">We recommend using a unique password that is not shared with any other account.</p>
+          <h2 class="modal-title" id="change-password-title">{t.get('password.change.title')}</h2>
+          <p class="modal-description">{t.get('password.change.description')}</p>
         </div>
-        <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+        <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
       </div>
       <div class="modal-body">
         <div class="alert alert-error hidden" data-form-error role="alert"></div>
         <div class="field">
-          <label for="change-current-password" class="label">Current password</label>
+          <label for="change-current-password" class="label">{t.get('password.current')}</label>
           <input id="change-current-password" name="currentPassword" type="password" class="input" required maxlength="128" autocomplete="current-password">
         </div>
         <div class="field">
-          <label for="change-new-password" class="label">New password</label>
+          <label for="change-new-password" class="label">{t.get('password.new')}</label>
           <input id="change-new-password" name="newPassword" type="password" class="input" required maxlength="128" autocomplete="new-password">
-          <p class="field-help">At least 15 characters with a letter, a digit and a special character. Changing the password signs you out of all sessions.</p>
+          <p class="field-help">{t.get('password.change.help')}</p>
         </div>
         <div class="field">
-          <label for="change-confirm-password" class="label">Confirm new password</label>
+          <label for="change-confirm-password" class="label">{t.get('password.confirm')}</label>
           <input id="change-confirm-password" name="confirmPassword" type="password" class="input" required maxlength="128" autocomplete="new-password">
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
-        <button type="submit" class="btn btn-primary"><i data-lucide="key-round"></i><span>Update password</span></button>
+        <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+        <button type="submit" class="btn btn-primary"><i data-lucide="key-round"></i><span>{t.get('password.change.submit')}</span></button>
       </div>
     </form>
   </div>
@@ -157,7 +176,7 @@
     <template x-for="toast in toasts" :key="toast.id">
       <div :class="toast.toastClass">
         <span x-text="toast.message" class="leading-snug"></span>
-        <button type="button" class="toast-close" @click="toast.dismiss" aria-label="Dismiss notification">&times;</button>
+        <button type="button" class="toast-close" @click="toast.dismiss" aria-label="{t.get('js.dismissNotification')}">&times;</button>
       </div>
     </template>
   </div>

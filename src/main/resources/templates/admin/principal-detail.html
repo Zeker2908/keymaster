@@ -1,9 +1,9 @@
 {#include admin/base}
-{#title}{principal.login} · KeyMaster Admin{/title}
+{#title}{principal.login} · {t.get('app.title')}{/title}
 {#content}
 <div class="mb-5">
   <a href="{backUrl}" class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-cyan-300">
-    <i data-lucide="arrow-left"></i><span>{backLabel}</span>
+    <i data-lucide="arrow-left"></i><span>{#if isUser}{t.get('principal.backToUsers')}{#else}{t.get('principal.backToClients')}{/if}</span>
   </a>
 </div>
 
@@ -14,11 +14,11 @@
       <div class="flex flex-wrap items-center gap-2.5">
         <h1 class="page-title">{principal.login}</h1>
         {#if principal.status.name == 'ACTIVE'}
-          <span class="badge badge-green">Active</span>
+          <span class="badge badge-green">{t.get('principals.active')}</span>
         {#else}
-          <span class="badge badge-red">Disabled</span>
+          <span class="badge badge-red">{t.get('principals.disabled')}</span>
         {/if}
-        <span class="badge badge-slate">{#if isUser}User{#else}API client{/if}</span>
+        <span class="badge badge-slate">{#if isUser}{t.get('principal.badgeUser')}{#else}{t.get('principal.badgeClient')}{/if}</span>
       </div>
       <p class="page-subtitle font-mono">{principal.id}</p>
     </div>
@@ -30,21 +30,21 @@
   <div class="flex items-start gap-2.5">
     <i data-lucide="alert-triangle" class="mt-0.5 shrink-0"></i>
     <div class="space-y-2">
-      <p><span class="font-semibold">Manager role is missing gateway rules for delegated user management.</span>
-        Requests through the gateway to create users or reset their passwords will be denied until the rules are added.</p>
+      <p><span class="font-semibold">{t.get('principal.reminderTitle')}</span>
+        {t.get('principal.reminderBody')}</p>
       <div class="space-y-1.5">
         {#for reminder in ruleReminders}
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span class="role-chip">{reminder.role}</span>
-            <span>missing:</span>
+            <span>{t.get('principal.missing')}</span>
             {#for rule in reminder.missingRules}
               <code class="rounded bg-slate-950/40 px-1.5 py-0.5 font-mono text-[11px]">{rule}</code>
             {/for}
-            <a href="{reminder.rulesUrl}" class="font-medium underline underline-offset-2 hover:text-cyan-200">Open access rules</a>
+            <a href="{reminder.rulesUrl}" class="font-medium underline underline-offset-2 hover:text-cyan-200">{t.get('principal.openAccessRules')}</a>
           </div>
         {/for}
       </div>
-      <p>Add them on Access Rules for <span class="font-mono">service=keymaster</span>. Backend delegation checks still apply to every operation.</p>
+      <p>{t.get('principal.addOnAccessRules')} <span class="font-mono">service=keymaster</span>{t.get('principal.reminderFooterSuffix')}</p>
     </div>
   </div>
 </section>
@@ -54,47 +54,47 @@
   <section class="card lg:col-span-2">
     <div class="card-header">
       <div>
-        <h2 class="card-title"><i data-lucide="fingerprint"></i><span>Identity</span></h2>
-        <p class="card-subtitle">Principal metadata and assigned roles</p>
+        <h2 class="card-title"><i data-lucide="fingerprint"></i><span>{t.get('principal.identityTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('principal.identitySubtitle')}</p>
       </div>
     </div>
     <div class="card-body space-y-5">
       <dl class="grid gap-4 sm:grid-cols-2">
         <div>
-          <dt class="label">Login / Client ID</dt>
+          <dt class="label">{t.get('principal.loginClientId')}</dt>
           <dd class="text-sm text-slate-100">{principal.login}</dd>
         </div>
         <div>
-          <dt class="label">Principal ID</dt>
+          <dt class="label">{t.get('principal.principalId')}</dt>
           <dd class="mono break-all text-slate-300">{principal.id}</dd>
         </div>
         <div>
-          <dt class="label">Kind</dt>
-          <dd class="text-sm text-slate-300">{principal.kind.name}</dd>
+          <dt class="label">{t.get('principal.kind')}</dt>
+          <dd class="text-sm text-slate-300">{#if isUser}{t.get('principal.kindUser')}{#else}{t.get('principal.kindClient')}{/if}</dd>
         </div>
         <div>
-          <dt class="label">Created</dt>
+          <dt class="label">{t.get('principal.created')}</dt>
           <dd class="mono text-slate-300">{ui:dateTime(principal.createdAt)}</dd>
         </div>
       </dl>
 
       <div>
-        <h3 class="label">Assigned roles</h3>
+        <h3 class="label">{t.get('principal.assignedRoles')}</h3>
         {#if principal.roles.isEmpty}
-          <div class="warn-box">This principal has no roles assigned.</div>
+          <div class="warn-box">{t.get('principal.noRolesWarning')}</div>
         {#else}
           <ul class="space-y-2">
             {#for role in principal.roles}
               <li class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2">
                 <span class="role-chip">{role.name}</span>
                 {#if role.name != 'account'}
-                  <form hx-post="/admin/principals/{principal.id}/roles/revoke" hx-confirm="Revoke role '{role.name}' from this principal?">
+                  <form hx-post="/admin/principals/{principal.id}/roles/revoke" hx-confirm="{t.fmt1('principal.revokeConfirm', role.name)}">
                     <input type="hidden" name="csrf" value="{csrfToken}">
                     <input type="hidden" name="role" value="{role.name}">
-                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="x"></i><span>Revoke</span></button>
+                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="x"></i><span>{t.get('principal.revoke')}</span></button>
                   </form>
                 {#else}
-                  <span class="text-[11px] text-slate-500">automatic</span>
+                  <span class="text-[11px] text-slate-500">{t.get('principal.automatic')}</span>
                 {/if}
               </li>
             {/for}
@@ -107,24 +107,24 @@
   <div class="space-y-5">
     <section class="card">
       <div class="card-header">
-        <h2 class="card-title"><i data-lucide="shield-plus"></i><span>Assign role</span></h2>
+        <h2 class="card-title"><i data-lucide="shield-plus"></i><span>{t.get('principal.assignRole')}</span></h2>
       </div>
       <div class="card-body">
         {#if availableRoles.isEmpty}
-          <p class="text-sm text-slate-500">No assignable roles are available.</p>
+          <p class="text-sm text-slate-500">{t.get('principal.noAssignable')}</p>
         {#else}
           <form hx-post="/admin/principals/{principal.id}/roles/assign" class="space-y-3">
             <input type="hidden" name="csrf" value="{csrfToken}">
             <div>
-              <label for="assign-role" class="label">Role</label>
+              <label for="assign-role" class="label">{t.get('principal.role')}</label>
               <select id="assign-role" name="role" class="select" required>
-                <option value="" disabled selected>Select a role…</option>
+                <option value="" disabled selected>{t.get('principal.selectRole')}</option>
                 {#for role in availableRoles}
                   <option value="{role.name}">{role.name}{#if role.description} — {role.description}{/if}</option>
                 {/for}
               </select>
             </div>
-            <button type="submit" class="btn btn-primary w-full"><i data-lucide="plus"></i><span>Assign role</span></button>
+            <button type="submit" class="btn btn-primary w-full"><i data-lucide="plus"></i><span>{t.get('principal.assignRole')}</span></button>
           </form>
         {/if}
       </div>
@@ -132,33 +132,33 @@
 
     <section class="card">
       <div class="card-header">
-        <h2 class="card-title"><i data-lucide="settings"></i><span>Account controls</span></h2>
+        <h2 class="card-title"><i data-lucide="settings"></i><span>{t.get('principal.accountControls')}</span></h2>
       </div>
       <div class="card-body space-y-3">
         {#if principal.status.name == 'ACTIVE'}
-          <form hx-post="/admin/principals/{principal.id}/disable" hx-confirm="Block this principal? Existing access and refresh tokens will be revoked.">
+          <form hx-post="/admin/principals/{principal.id}/disable" hx-confirm="{t.get('principal.blockConfirm')}">
             <input type="hidden" name="csrf" value="{csrfToken}">
-            <button type="submit" class="btn btn-danger w-full"><i data-lucide="ban"></i><span>Block access</span></button>
+            <button type="submit" class="btn btn-danger w-full"><i data-lucide="ban"></i><span>{t.get('principal.blockAccess')}</span></button>
           </form>
         {#else}
-          <form hx-post="/admin/principals/{principal.id}/enable" hx-confirm="Unblock this principal and restore access?">
+          <form hx-post="/admin/principals/{principal.id}/enable" hx-confirm="{t.get('principal.unblockConfirm')}">
             <input type="hidden" name="csrf" value="{csrfToken}">
-            <button type="submit" class="btn btn-secondary w-full"><i data-lucide="user-check"></i><span>Unblock access</span></button>
+            <button type="submit" class="btn btn-secondary w-full"><i data-lucide="user-check"></i><span>{t.get('principal.unblockAccess')}</span></button>
           </form>
         {/if}
 
         {#if isUser}
           <button type="button" class="btn btn-secondary w-full" data-modal-open="reset-password">
-            <i data-lucide="key"></i><span>Reset password</span>
+            <i data-lucide="key"></i><span>{t.get('principal.resetPassword')}</span>
           </button>
-          <p class="text-[11px] leading-relaxed text-slate-500">Resetting a password revokes all existing sessions for this user.</p>
+          <p class="text-[11px] leading-relaxed text-slate-500">{t.get('principal.resetPasswordNote')}</p>
         {#else}
           <form hx-post="/admin/clients/{principal.id}/rotate-secret" hx-target="#modal-root" hx-swap="innerHTML"
-                hx-confirm="Rotate this client secret? The previous secret stops working immediately.">
+                hx-confirm="{t.get('principal.rotateConfirm')}">
             <input type="hidden" name="csrf" value="{csrfToken}">
-            <button type="submit" class="btn btn-secondary w-full"><i data-lucide="rotate-cw"></i><span>Rotate client secret</span></button>
+            <button type="submit" class="btn btn-secondary w-full"><i data-lucide="rotate-cw"></i><span>{t.get('principal.rotateSecret')}</span></button>
           </form>
-          <p class="text-[11px] leading-relaxed text-slate-500">The new secret is displayed once and never stored in plaintext.</p>
+          <p class="text-[11px] leading-relaxed text-slate-500">{t.get('principal.rotateNote')}</p>
         {/if}
       </div>
     </section>
@@ -168,25 +168,25 @@
 {#if isUser}
 <div class="modal-overlay hidden" data-modal="reset-password" role="dialog" aria-modal="true" aria-labelledby="reset-password-title" aria-hidden="true">
   <form class="modal-panel" hx-post="/admin/principals/{principal.id}/reset-password"
-        hx-confirm="Reset password for '{principal.login}'? All existing sessions will be revoked.">
+        hx-confirm="{t.fmt1('principal.resetConfirm', principal.login)}">
     <input type="hidden" name="csrf" value="{csrfToken}">
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="reset-password-title">Reset password</h2>
-        <p class="modal-description">Set a new password for <span class="font-medium text-slate-200">{principal.login}</span>.</p>
+        <h2 class="modal-title" id="reset-password-title">{t.get('principal.resetPassword')}</h2>
+        <p class="modal-description">{t.get('principal.resetPasswordDescPrefix')} <span class="font-medium text-slate-200">{principal.login}</span>{t.get('principal.resetPasswordDescSuffix')}</p>
       </div>
-      <button type="button" class="btn-icon" data-modal-close aria-label="Close modal"><i data-lucide="x"></i></button>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <div class="field">
-        <label for="new-password" class="label">New password</label>
+        <label for="new-password" class="label">{t.get('principal.newPassword')}</label>
         <input id="new-password" name="newPassword" type="password" class="input" required maxlength="128" autocomplete="new-password">
-        <p class="field-help">The password must satisfy the configured policy. Existing sessions are revoked.</p>
+        <p class="field-help">{t.get('principal.resetHelp')}</p>
       </div>
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-ghost" data-modal-close>Cancel</button>
-      <button type="submit" class="btn btn-danger"><i data-lucide="key"></i><span>Reset password</span></button>
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-danger"><i data-lucide="key"></i><span>{t.get('principal.resetPassword')}</span></button>
     </div>
   </form>
 </div>

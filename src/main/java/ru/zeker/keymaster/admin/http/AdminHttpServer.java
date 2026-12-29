@@ -158,6 +158,7 @@ public class AdminHttpServer {
         router.route().handler(security);
 
         router.get("/").handler(auth::root);
+        router.get("/language").handler(auth::language);
         router.get("/login").handler(auth::loginPage);
         router.post("/login").handler(auth::loginSubmit);
         router.post("/logout").handler(auth::logout);
@@ -207,17 +208,17 @@ public class AdminHttpServer {
             if (status >= 500) {
                 log.error("Admin UI routing failure: path={}", ctx.normalizedPath(), failure);
             }
+            String message = http.message(ctx, status == 413 ? "common.requestTooLarge" : "common.requestFailed");
             if (http.isHtmx(ctx)) {
-                http.json(ctx, status, new AdminError(status,
-                        status == 413 ? "Request body is too large" : "Request failed", null));
+                http.json(ctx, status, new AdminError(status, message, null));
             } else {
-                http.text(ctx, status, status == 413 ? "Request body is too large" : "Request failed");
+                http.text(ctx, status, message);
             }
         });
 
         router.route().handler(ctx -> {
             if (!ctx.response().ended()) {
-                http.text(ctx, 404, "Not found");
+                http.text(ctx, 404, http.message(ctx, "common.notFound"));
             }
         });
 

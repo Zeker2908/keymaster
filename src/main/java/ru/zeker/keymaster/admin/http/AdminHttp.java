@@ -12,6 +12,7 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import ru.zeker.keymaster.admin.i18n.AdminI18n;
 import ru.zeker.keymaster.admin.service.AdminRequestContext;
 import ru.zeker.keymaster.admin.session.AdminAuthenticationException;
 import ru.zeker.keymaster.admin.session.AdminSession;
@@ -45,6 +46,7 @@ public class AdminHttp {
     private final ObjectMapper objectMapper;
     private final AdminSessionStore sessions;
     private final AdminUiConfig config;
+    private final AdminI18n i18n;
     private final String appVersion;
 
     public AdminHttp(
@@ -52,6 +54,7 @@ public class AdminHttp {
             ObjectMapper objectMapper,
             AdminSessionStore sessions,
             AdminUiConfig config,
+            AdminI18n i18n,
             @ConfigProperty(name = "quarkus.application.version")
             String appVersion
     ) {
@@ -59,6 +62,7 @@ public class AdminHttp {
         this.objectMapper = objectMapper;
         this.sessions = sessions;
         this.config = config;
+        this.i18n = i18n;
         this.appVersion = appVersion;
     }
 
@@ -91,6 +95,8 @@ public class AdminHttp {
 
     private Map<String, Object> enrich(RoutingContext ctx, Map<String, Object> data) {
         AdminSession session = session(ctx);
+        String language = i18n.resolveLanguage(ctx);
+        AdminI18n.Translator translator = i18n.translator(language);
         data.putIfAbsent("csrfToken", session == null ? "" : session.csrfToken());
         data.putIfAbsent("currentAdmin", session == null ? "" : session.login());
         data.putIfAbsent("currentUserId", session == null ? "" : session.userId().toString());
@@ -98,7 +104,24 @@ public class AdminHttp {
         data.putIfAbsent("currentPath", safeCurrentPath(ctx));
         data.putIfAbsent("requestId", requestId(ctx));
         data.putIfAbsent("appVersion", appVersion);
+        data.putIfAbsent("lang", language);
+        data.putIfAbsent("language", language);
+        data.putIfAbsent("t", translator);
+        if (data.containsKey("pageTitleKey")) {
+            data.put("pageTitle", translator.get(String.valueOf(data.get("pageTitleKey"))));
+        }
+        if (data.containsKey("pageSubtitleKey")) {
+            data.put("pageSubtitle", translator.get(String.valueOf(data.get("pageSubtitleKey"))));
+        }
         return data;
+    }
+
+    public AdminI18n.Translator translator(RoutingContext ctx) {
+        return i18n.translator(ctx);
+    }
+
+    public String message(RoutingContext ctx, String key) {
+        return translator(ctx).get(key);
     }
 
     private Uni<Void> render(RoutingContext ctx, String templateId, Map<String, Object> data) {
@@ -158,8 +181,9 @@ public class AdminHttp {
         ctx.response().end();
     }
 
-    public Uni<Void> mutationSuccess(RoutingContext ctx, String message, String fallback) {
+    public Uni<Void> mutationSuccess(RoutingContext ctx, String messageKey, String fallback) {
         AdminSession session = session(ctx);
+        String message = translator(ctx).get(messageKey);
         Uni<Boolean> saveFlash = session == null
                 ? Uni.createFrom().item(false)
                 : sessions.setFlash(session.sessionIdHash(), FlashMessage.success(message))
@@ -424,7 +448,7 @@ public class AdminHttp {
 
     public String safeCurrentPath(RoutingContext ctx) {
         String uri = ctx.request().uri();
-        if (uri == null || !uri.startsWith("/admin")) {
+        if (uri == null || (!uri.startsWith("/admin") && !uri.equals("/login") && !uri.startsWith("/login?"))) {
             return "/admin";
         }
         return uri;

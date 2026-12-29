@@ -1,68 +1,68 @@
 {#include admin/base}
-{#title}Dashboard · KeyMaster Admin{/title}
+{#title}{pageTitle} · {t.get('app.title')}{/title}
 {#content}
 <div class="page-header">
   <div>
-    <h1 class="page-title">Dashboard</h1>
-    <p class="page-subtitle">Live operational overview of KeyMaster — counts are read directly from the database.</p>
+    <h1 class="page-title">{pageTitle}</h1>
+    <p class="page-subtitle">{pageSubtitle}</p>
   </div>
   <div class="page-actions">
-    <a href="/admin/users" class="btn btn-secondary"><i data-lucide="user-plus"></i><span>Users</span></a>
-    <a href="/admin/clients" class="btn btn-secondary"><i data-lucide="server"></i><span>API clients</span></a>
-    <a href="/admin" class="btn btn-ghost"><i data-lucide="refresh-cw"></i><span>Refresh</span></a>
+    <a href="/admin/users" class="btn btn-secondary"><i data-lucide="user-plus"></i><span>{t.get('nav.users')}</span></a>
+    <a href="/admin/clients" class="btn btn-secondary"><i data-lucide="server"></i><span>{t.get('dashboard.apiClients')}</span></a>
+    <a href="/admin" class="btn btn-ghost"><i data-lucide="refresh-cw"></i><span>{t.get('dashboard.refresh')}</span></a>
   </div>
 </div>
 
 <div class="stat-grid">
   <a href="/admin/users" class="stat-card">
-    <div class="stat-label"><i data-lucide="users"></i><span>Users</span></div>
+    <div class="stat-label"><i data-lucide="users"></i><span>{t.get('dashboard.users')}</span></div>
     <div class="stat-value">{dashboard.usersTotal}</div>
     <div class="stat-meta">
-      <span><span class="font-medium text-emerald-300">{dashboard.usersActive}</span> active</span>
-      <span><span class="font-medium text-rose-300">{dashboard.usersDisabled}</span> disabled</span>
+      <span><span class="font-medium text-emerald-300">{dashboard.usersActive}</span> {t.get('dashboard.active')}</span>
+      <span><span class="font-medium text-rose-300">{dashboard.usersDisabled}</span> {t.get('dashboard.disabled')}</span>
     </div>
   </a>
 
   <a href="/admin/clients" class="stat-card">
-    <div class="stat-label"><i data-lucide="server"></i><span>API clients</span></div>
+    <div class="stat-label"><i data-lucide="server"></i><span>{t.get('dashboard.apiClients')}</span></div>
     <div class="stat-value">{dashboard.clientsTotal}</div>
     <div class="stat-meta">
-      <span><span class="font-medium text-emerald-300">{dashboard.clientsActive}</span> active</span>
-      <span><span class="font-medium text-rose-300">{dashboard.clientsDisabled}</span> disabled</span>
+      <span><span class="font-medium text-emerald-300">{dashboard.clientsActive}</span> {t.get('dashboard.active')}</span>
+      <span><span class="font-medium text-rose-300">{dashboard.clientsDisabled}</span> {t.get('dashboard.disabled')}</span>
     </div>
   </a>
 
   <a href="/admin/roles" class="stat-card">
-    <div class="stat-label"><i data-lucide="shield"></i><span>Roles &amp; delegations</span></div>
+    <div class="stat-label"><i data-lucide="shield"></i><span>{t.get('dashboard.roles')}</span></div>
     <div class="stat-value">{dashboard.rolesTotal}</div>
     <div class="stat-meta">
-      <span><span class="font-medium text-slate-200">{dashboard.delegationsTotal}</span> delegations</span>
+      <span><span class="font-medium text-slate-200">{dashboard.delegationsTotal}</span> {t.get('dashboard.delegations')}</span>
     </div>
   </a>
 
   <a href="/admin/rules" class="stat-card">
-    <div class="stat-label"><i data-lucide="route"></i><span>Access rules</span></div>
+    <div class="stat-label"><i data-lucide="route"></i><span>{t.get('dashboard.accessRules')}</span></div>
     <div class="stat-value">{dashboard.roleRulesTotal}</div>
     <div class="stat-meta">
-      <span>role rules</span>
-      <span><span class="font-medium text-slate-200">{dashboard.publicRulesTotal}</span> public rules</span>
+      <span>{t.get('dashboard.roleRules')}</span>
+      <span><span class="font-medium text-slate-200">{dashboard.publicRulesTotal}</span> {t.get('dashboard.publicRules')}</span>
     </div>
   </a>
 
   <a href="/admin/keys" class="stat-card">
-    <div class="stat-label"><i data-lucide="key-round"></i><span>Signing keys</span></div>
+    <div class="stat-label"><i data-lucide="key-round"></i><span>{t.get('dashboard.signingKeys')}</span></div>
     <div class="stat-value">{dashboard.keysTotal}</div>
     <div class="stat-meta">
-      <span><span class="font-medium text-emerald-300">{dashboard.keysActive}</span> active</span>
-      <span><span class="font-medium text-sky-300">{dashboard.keysScheduled}</span> scheduled</span>
+      <span><span class="font-medium text-emerald-300">{dashboard.keysActive}</span> {t.get('dashboard.active')}</span>
+      <span><span class="font-medium text-sky-300">{dashboard.keysScheduled}</span> {t.get('dashboard.scheduled')}</span>
     </div>
   </a>
 
   <a href="/admin/audit" class="stat-card">
-    <div class="stat-label"><i data-lucide="scroll-text"></i><span>Audit entries</span></div>
+    <div class="stat-label"><i data-lucide="scroll-text"></i><span>{t.get('dashboard.auditEntries')}</span></div>
     <div class="stat-value">{dashboard.auditEntries}</div>
     <div class="stat-meta">
-      <span>append-only mutation trail</span>
+      <span>{t.get('dashboard.auditTrail')}</span>
     </div>
   </a>
 </div>
@@ -71,25 +71,25 @@
   <section class="card lg:col-span-2 2xl:col-span-3">
     <div class="card-header">
       <div>
-        <h2 class="card-title"><i data-lucide="activity"></i><span>Recent audit activity</span></h2>
-        <p class="card-subtitle">Latest recorded changes across KeyMaster</p>
+        <h2 class="card-title"><i data-lucide="activity"></i><span>{t.get('dashboard.recentTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('dashboard.recentSubtitle')}</p>
       </div>
-      <a href="/admin/audit" class="btn btn-ghost btn-sm"><span>View all</span><i data-lucide="arrow-right"></i></a>
+      <a href="/admin/audit" class="btn btn-ghost btn-sm"><span>{t.get('dashboard.viewAll')}</span><i data-lucide="arrow-right"></i></a>
     </div>
     {#if dashboard.recentAudit.isEmpty}
       <div class="empty-state">
         <i data-lucide="scroll-text"></i>
-        <p>No audit entries recorded yet.</p>
+        <p>{t.get('dashboard.noAudit')}</p>
       </div>
     {#else}
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Time</th>
-              <th>Action</th>
-              <th>Target</th>
-              <th>Actor</th>
+              <th>{t.get('dashboard.time')}</th>
+              <th>{t.get('dashboard.action')}</th>
+              <th>{t.get('dashboard.target')}</th>
+              <th>{t.get('dashboard.actor')}</th>
             </tr>
           </thead>
           <tbody>
@@ -113,17 +113,17 @@
   <section class="card">
     <div class="card-header">
       <div>
-        <h2 class="card-title"><i data-lucide="compass"></i><span>Quick actions</span></h2>
-        <p class="card-subtitle">Jump to common administration tasks</p>
+        <h2 class="card-title"><i data-lucide="compass"></i><span>{t.get('dashboard.quickTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('dashboard.quickSubtitle')}</p>
       </div>
     </div>
     <div class="card-body space-y-2">
-      <a href="/admin/users" class="btn btn-secondary w-full justify-start"><i data-lucide="user-plus"></i><span>Create or manage users</span></a>
-      <a href="/admin/clients" class="btn btn-secondary w-full justify-start"><i data-lucide="server"></i><span>Manage API clients</span></a>
-      <a href="/admin/roles" class="btn btn-secondary w-full justify-start"><i data-lucide="shield"></i><span>Roles &amp; delegations</span></a>
-      <a href="/admin/rules" class="btn btn-secondary w-full justify-start"><i data-lucide="route"></i><span>Inspect access rules</span></a>
-      <a href="/admin/keys" class="btn btn-secondary w-full justify-start"><i data-lucide="key-round"></i><span>Rotate signing keys</span></a>
-      <a href="/admin/audit" class="btn btn-secondary w-full justify-start"><i data-lucide="scroll-text"></i><span>Review audit log</span></a>
+      <a href="/admin/users" class="btn btn-secondary w-full justify-start"><i data-lucide="user-plus"></i><span>{t.get('dashboard.quickUsers')}</span></a>
+      <a href="/admin/clients" class="btn btn-secondary w-full justify-start"><i data-lucide="server"></i><span>{t.get('dashboard.quickClients')}</span></a>
+      <a href="/admin/roles" class="btn btn-secondary w-full justify-start"><i data-lucide="shield"></i><span>{t.get('dashboard.quickRoles')}</span></a>
+      <a href="/admin/rules" class="btn btn-secondary w-full justify-start"><i data-lucide="route"></i><span>{t.get('dashboard.quickRules')}</span></a>
+      <a href="/admin/keys" class="btn btn-secondary w-full justify-start"><i data-lucide="key-round"></i><span>{t.get('dashboard.quickKeys')}</span></a>
+      <a href="/admin/audit" class="btn btn-secondary w-full justify-start"><i data-lucide="scroll-text"></i><span>{t.get('dashboard.quickAudit')}</span></a>
     </div>
   </section>
 </div>

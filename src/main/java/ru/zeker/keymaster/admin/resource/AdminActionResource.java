@@ -77,7 +77,7 @@ public class AdminActionResource {
     }
 
     public void createUser(RoutingContext ctx) {
-        runMutation(ctx, "/admin/users", "User created", () -> {
+        runMutation(ctx, "/admin/users", "flash.userCreated", () -> {
             char[] password = requiredRaw(ctx, "password", "Password").toCharArray();
             try {
                 NewUserRequest request = validate(new NewUserRequest(
@@ -96,7 +96,7 @@ public class AdminActionResource {
     }
 
     public void assignRole(RoutingContext ctx) {
-        runMutation(ctx, "/admin/users", "Role assigned", () -> {
+        runMutation(ctx, "/admin/users", "flash.roleAssigned", () -> {
             UUID id = principalId(ctx);
             String role = required(ctx, "role", "Role");
             return principals.assignRole(actor(ctx), id, role).replaceWithVoid();
@@ -104,7 +104,7 @@ public class AdminActionResource {
     }
 
     public void revokeRole(RoutingContext ctx) {
-        runMutation(ctx, "/admin/users", "Role revoked", () -> {
+        runMutation(ctx, "/admin/users", "flash.roleRevoked", () -> {
             UUID id = principalId(ctx);
             String role = required(ctx, "role", "Role");
             return principals.revokeRole(actor(ctx), id, role).replaceWithVoid();
@@ -112,17 +112,17 @@ public class AdminActionResource {
     }
 
     public void disablePrincipal(RoutingContext ctx) {
-        runMutation(ctx, "/admin/users", "Principal blocked", () ->
+        runMutation(ctx, "/admin/users", "flash.principalBlocked", () ->
                 principals.disable(actor(ctx), principalId(ctx)).replaceWithVoid());
     }
 
     public void enablePrincipal(RoutingContext ctx) {
-        runMutation(ctx, "/admin/users", "Principal unblocked", () ->
+        runMutation(ctx, "/admin/users", "flash.principalUnblocked", () ->
                 principals.enable(actor(ctx), principalId(ctx)).replaceWithVoid());
     }
 
     public void resetPassword(RoutingContext ctx) {
-        runMutation(ctx, "/admin/users", "Password reset; existing sessions were revoked", () -> {
+        runMutation(ctx, "/admin/users", "flash.passwordReset", () -> {
             UUID id = principalId(ctx);
             char[] password = requiredRaw(ctx, "newPassword", "New password").toCharArray();
             try {
@@ -199,10 +199,10 @@ public class AdminActionResource {
             ));
             return clients.create(actor(ctx), request)
                     .map(response -> new SecretResult(
-                            "API client created",
+                            "secret.clientCreatedTitle",
                             response.clientId(),
                             response.clientSecret(),
-                            "Store this secret now. It will not be shown again."
+                            "secret.clientCreatedNote"
                     ));
         });
     }
@@ -212,16 +212,16 @@ public class AdminActionResource {
             UUID id = principalId(ctx);
             return clients.rotateSecret(actor(ctx), id)
                     .map(response -> new SecretResult(
-                            "Secret rotated",
+                            "secret.rotatedTitle",
                             response.clientId(),
                             response.clientSecret(),
-                            "The previous secret is no longer valid. Store the new secret now."
+                            "secret.rotatedNote"
                     ));
         });
     }
 
     public void createRole(RoutingContext ctx) {
-        runMutation(ctx, "/admin/roles", "Role created", () -> {
+        runMutation(ctx, "/admin/roles", "flash.roleCreated", () -> {
             NewRoleRequest request = validate(new NewRoleRequest(
                     required(ctx, "name", "Role name"),
                     required(ctx, "description", "Description")
@@ -231,7 +231,7 @@ public class AdminActionResource {
     }
 
     public void addDelegation(RoutingContext ctx) {
-        runMutation(ctx, "/admin/roles", "Delegation added", () -> {
+        runMutation(ctx, "/admin/roles", "flash.delegationAdded", () -> {
             String manager = required(ctx, "manager", "Manager role");
             String assignable = required(ctx, "assignable", "Assignable role");
             return delegations.add(actor(ctx), manager, assignable).replaceWithVoid();
@@ -239,7 +239,7 @@ public class AdminActionResource {
     }
 
     public void removeDelegation(RoutingContext ctx) {
-        runMutation(ctx, "/admin/roles", "Delegation removed", () -> {
+        runMutation(ctx, "/admin/roles", "flash.delegationRemoved", () -> {
             String manager = required(ctx, "manager", "Manager role");
             String assignable = required(ctx, "assignable", "Assignable role");
             return delegations.remove(actor(ctx), manager, assignable).replaceWithVoid();
@@ -247,7 +247,7 @@ public class AdminActionResource {
     }
 
     public void addRoleRule(RoutingContext ctx) {
-        runMutation(ctx, "/admin/rules", "Role rule added", () -> {
+        runMutation(ctx, "/admin/rules", "flash.roleRuleAdded", () -> {
             String role = required(ctx, "role", "Role");
             NewRuleRequest request = ruleRequest(ctx);
             return rules.addRoleRule(actor(ctx), role, request).replaceWithVoid();
@@ -255,7 +255,7 @@ public class AdminActionResource {
     }
 
     public void deleteRoleRule(RoutingContext ctx) {
-        runMutation(ctx, "/admin/rules", "Role rule removed", () -> {
+        runMutation(ctx, "/admin/rules", "flash.roleRuleRemoved", () -> {
             String role = requiredPath(ctx, "role", "Role");
             UUID ruleId = uuid(ctx.pathParam("ruleId"), "Rule ID");
             return rules.deleteRoleRule(actor(ctx), role, ruleId).replaceWithVoid();
@@ -263,19 +263,19 @@ public class AdminActionResource {
     }
 
     public void addPublicRule(RoutingContext ctx) {
-        runMutation(ctx, "/admin/rules", "Public rule added", () ->
+        runMutation(ctx, "/admin/rules", "flash.publicRuleAdded", () ->
                 rules.addPublicRule(actor(ctx), ruleRequest(ctx)).replaceWithVoid());
     }
 
     public void deletePublicRule(RoutingContext ctx) {
-        runMutation(ctx, "/admin/rules", "Public rule removed", () -> {
+        runMutation(ctx, "/admin/rules", "flash.publicRuleRemoved", () -> {
             UUID ruleId = uuid(ctx.pathParam("ruleId"), "Rule ID");
             return rules.deletePublicRule(actor(ctx), ruleId).replaceWithVoid();
         });
     }
 
     public void createSigningKey(RoutingContext ctx) {
-        runMutation(ctx, "/admin/keys", "Successor signing key scheduled", () -> {
+        runMutation(ctx, "/admin/keys", "flash.signingKeyScheduled", () -> {
             Algorithm algorithm = parseAlgorithm(ctx.request().getFormAttribute("algorithm"));
             Instant activateAt = parseActivation(ctx.request().getFormAttribute("activateAt"));
             return signingKeys.scheduleSuccessor(actor(ctx), algorithm, activateAt).replaceWithVoid();
@@ -283,7 +283,7 @@ public class AdminActionResource {
     }
 
     public void revokeSigningKey(RoutingContext ctx) {
-        runMutation(ctx, "/admin/keys", "Signing key revoked", () -> {
+        runMutation(ctx, "/admin/keys", "flash.signingKeyRevoked", () -> {
             String kid = ctx.pathParam("kid");
             if (kid == null || kid.isBlank()) {
                 throw new AdminBadRequestException("Key ID is required");
@@ -327,13 +327,16 @@ public class AdminActionResource {
     }
 
     private Uni<Void> renderSecret(RoutingContext ctx, SecretResult secret, String fallback) {
+        var translator = http.translator(ctx);
+        String title = translator.get(secret.titleKey());
+        String note = translator.get(secret.noteKey());
         ctx.response().putHeader("HX-Trigger",
-                "{\"toast\":{\"type\":\"success\",\"message\":\"" + secret.title().replace("\"", "\\\"") + "\"}}");
+                "{\"toast\":{\"type\":\"success\",\"message\":\"" + title.replace("\"", "\\\"") + "\"}}");
         Map<String, Object> data = new java.util.HashMap<>();
-        data.put("secretTitle", secret.title());
+        data.put("secretTitle", title);
         data.put("secretClientId", secret.clientId());
         data.put("secretValue", secret.secret());
-        data.put("secretNote", secret.note());
+        data.put("secretNote", note);
         data.put("returnPath", http.refererPath(ctx, fallback));
         return http.renderFragment(ctx, "admin/fragments/secret-modal", data);
     }
@@ -448,6 +451,6 @@ public class AdminActionResource {
         }
     }
 
-    private record SecretResult(String title, String clientId, String secret, String note) {
+    private record SecretResult(String titleKey, String clientId, String secret, String noteKey) {
     }
 }
