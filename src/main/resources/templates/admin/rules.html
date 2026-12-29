@@ -1,0 +1,106 @@
+{#include admin/base}
+{#title}{t.get('rules.title')} · {t.get('app.title')}{/title}
+{#content}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{t.get('rules.title')}</h1>
+    <p class="page-subtitle">{pageSubtitle}</p>
+  </div>
+  <div class="page-actions">
+    <button type="button" class="btn btn-secondary" data-modal-open="add-role-rule">
+      <i data-lucide="shield-plus"></i><span>{t.get('rules.addRoleRule')}</span>
+    </button>
+    <button type="button" class="btn btn-primary" data-modal-open="add-public-rule">
+      <i data-lucide="plus"></i><span>{t.get('rules.addPublicRule')}</span>
+    </button>
+  </div>
+</div>
+
+<div id="rules-content">
+  {#include admin/fragments/rules-content /}
+</div>
+
+<div class="modal-overlay hidden" data-modal="add-role-rule" role="dialog" aria-modal="true" aria-labelledby="add-role-rule-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="/admin/rules/role">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="add-role-rule-title">{t.get('rules.addRoleRuleTitle')}</h2>
+        <p class="modal-description">{t.get('rules.addRoleRuleDescription')}</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      {#if assignableRoles.isEmpty}
+        <div class="warn-box">{t.get('rules.noAssignableRoles')}</div>
+      {#else}
+        <div class="field">
+          <label for="rule-role" class="label">{t.get('rules.role')}</label>
+          <select id="rule-role" name="role" class="select" required>
+            <option value="" disabled selected>{t.get('rules.selectRole')}</option>
+            {#for role in assignableRoles}
+              <option value="{role.name}">{role.name}</option>
+            {/for}
+          </select>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="role-rule-service" class="label">{t.get('rules.service')}</label>
+            <input id="role-rule-service" name="service" type="text" class="input" required placeholder="keymaster">
+          </div>
+          <div class="field">
+            <label for="role-rule-method" class="label">{t.get('rules.httpMethod')}</label>
+            <input id="role-rule-method" name="method" type="text" class="input" required value="GET" placeholder="{t.get('rules.methodPlaceholder')}">
+          </div>
+        </div>
+        <div class="field">
+          <label for="role-rule-path" class="label">{t.get('rules.pathPattern')}</label>
+          <input id="role-rule-path" name="path" type="text" class="input" required placeholder="/v1/items/**">
+        </div>
+        <div class="info-box">{t.get('rules.protectedInfo')}</div>
+      {/if}
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      {#if !assignableRoles.isEmpty}
+        <button type="submit" class="btn btn-primary"><i data-lucide="shield-plus"></i><span>{t.get('rules.addRoleRule')}</span></button>
+      {/if}
+    </div>
+  </form>
+</div>
+
+<div class="modal-overlay hidden" data-modal="add-public-rule" role="dialog" aria-modal="true" aria-labelledby="add-public-rule-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="/admin/rules/public">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="add-public-rule-title">{t.get('rules.addPublicRuleTitle')}</h2>
+        <p class="modal-description">{t.get('rules.addPublicRuleDescription')}</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="public-rule-service" class="label">{t.get('rules.service')}</label>
+        <input id="public-rule-service" name="service" type="text" class="input" required placeholder="keymaster">
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="public-rule-method" class="label">{t.get('rules.httpMethod')}</label>
+          <input id="public-rule-method" name="method" type="text" class="input" required value="GET" placeholder="{t.get('rules.methodPlaceholder')}">
+        </div>
+        <div class="field">
+          <label for="public-rule-path" class="label">{t.get('rules.pathPattern')}</label>
+          <input id="public-rule-path" name="path" type="text" class="input" required placeholder="/v1/public/**">
+        </div>
+      </div>
+      <div class="warn-box">{t.get('rules.publicWarn')}</div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="plus"></i><span>{t.get('rules.addPublicRule')}</span></button>
+    </div>
+  </form>
+</div>
+{/content}
+{/include}

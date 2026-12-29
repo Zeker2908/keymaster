@@ -1,0 +1,131 @@
+{#include admin/base}
+{#title}{pageTitle} · {t.get('app.title')}{/title}
+{#content}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{pageTitle}</h1>
+    <p class="page-subtitle">{pageSubtitle}</p>
+  </div>
+  <div class="page-actions">
+    <a href="/admin/users" class="btn btn-secondary"><i data-lucide="user-plus"></i><span>{t.get('nav.users')}</span></a>
+    <a href="/admin/clients" class="btn btn-secondary"><i data-lucide="server"></i><span>{t.get('dashboard.apiClients')}</span></a>
+    <a href="/admin" class="btn btn-ghost"><i data-lucide="refresh-cw"></i><span>{t.get('dashboard.refresh')}</span></a>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <a href="/admin/users" class="stat-card">
+    <div class="stat-label"><i data-lucide="users"></i><span>{t.get('dashboard.users')}</span></div>
+    <div class="stat-value">{dashboard.usersTotal}</div>
+    <div class="stat-meta">
+      <span><span class="font-medium text-emerald-300">{dashboard.usersActive}</span> {t.get('dashboard.active')}</span>
+      <span><span class="font-medium text-rose-300">{dashboard.usersDisabled}</span> {t.get('dashboard.disabled')}</span>
+    </div>
+  </a>
+
+  <a href="/admin/clients" class="stat-card">
+    <div class="stat-label"><i data-lucide="server"></i><span>{t.get('dashboard.apiClients')}</span></div>
+    <div class="stat-value">{dashboard.clientsTotal}</div>
+    <div class="stat-meta">
+      <span><span class="font-medium text-emerald-300">{dashboard.clientsActive}</span> {t.get('dashboard.active')}</span>
+      <span><span class="font-medium text-rose-300">{dashboard.clientsDisabled}</span> {t.get('dashboard.disabled')}</span>
+    </div>
+  </a>
+
+  <a href="/admin/roles" class="stat-card">
+    <div class="stat-label"><i data-lucide="shield"></i><span>{t.get('dashboard.roles')}</span></div>
+    <div class="stat-value">{dashboard.rolesTotal}</div>
+    <div class="stat-meta">
+      <span><span class="font-medium text-slate-200">{dashboard.delegationsTotal}</span> {t.get('dashboard.delegations')}</span>
+    </div>
+  </a>
+
+  <a href="/admin/rules" class="stat-card">
+    <div class="stat-label"><i data-lucide="route"></i><span>{t.get('dashboard.accessRules')}</span></div>
+    <div class="stat-value">{dashboard.roleRulesTotal}</div>
+    <div class="stat-meta">
+      <span>{t.get('dashboard.roleRules')}</span>
+      <span><span class="font-medium text-slate-200">{dashboard.publicRulesTotal}</span> {t.get('dashboard.publicRules')}</span>
+    </div>
+  </a>
+
+  <a href="/admin/keys" class="stat-card">
+    <div class="stat-label"><i data-lucide="key-round"></i><span>{t.get('dashboard.signingKeys')}</span></div>
+    <div class="stat-value">{dashboard.keysTotal}</div>
+    <div class="stat-meta">
+      <span><span class="font-medium text-emerald-300">{dashboard.keysActive}</span> {t.get('dashboard.active')}</span>
+      <span><span class="font-medium text-sky-300">{dashboard.keysScheduled}</span> {t.get('dashboard.scheduled')}</span>
+    </div>
+  </a>
+
+  <a href="/admin/audit" class="stat-card">
+    <div class="stat-label"><i data-lucide="scroll-text"></i><span>{t.get('dashboard.auditEntries')}</span></div>
+    <div class="stat-value">{dashboard.auditEntries}</div>
+    <div class="stat-meta">
+      <span>{t.get('dashboard.auditTrail')}</span>
+    </div>
+  </a>
+</div>
+
+<div class="mt-6 grid gap-4 lg:grid-cols-3 2xl:grid-cols-4">
+  <section class="card lg:col-span-2 2xl:col-span-3">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title"><i data-lucide="activity"></i><span>{t.get('dashboard.recentTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('dashboard.recentSubtitle')}</p>
+      </div>
+      <a href="/admin/audit" class="btn btn-ghost btn-sm"><span>{t.get('dashboard.viewAll')}</span><i data-lucide="arrow-right"></i></a>
+    </div>
+    {#if dashboard.recentAudit.isEmpty}
+      <div class="empty-state">
+        <i data-lucide="scroll-text"></i>
+        <p>{t.get('dashboard.noAudit')}</p>
+      </div>
+    {#else}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>{t.get('dashboard.time')}</th>
+              <th>{t.get('dashboard.action')}</th>
+              <th>{t.get('dashboard.target')}</th>
+              <th>{t.get('dashboard.actor')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#for entry in dashboard.recentAudit}
+              <tr>
+                <td class="whitespace-nowrap mono text-slate-400">{ui:dateTime(entry.at)}</td>
+                <td><span class="badge badge-blue font-mono">{entry.action}</span></td>
+                <td>
+                  <span class="text-slate-200">{entry.targetType}</span>
+                  <span class="mono muted ml-1">{ui:truncate(entry.targetId, 18)}</span>
+                </td>
+                <td class="mono text-slate-400">{ui:truncate(entry.actorId, 18)}</td>
+              </tr>
+            {/for}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title"><i data-lucide="compass"></i><span>{t.get('dashboard.quickTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('dashboard.quickSubtitle')}</p>
+      </div>
+    </div>
+    <div class="card-body space-y-2">
+      <a href="/admin/users" class="btn btn-secondary w-full justify-start"><i data-lucide="user-plus"></i><span>{t.get('dashboard.quickUsers')}</span></a>
+      <a href="/admin/clients" class="btn btn-secondary w-full justify-start"><i data-lucide="server"></i><span>{t.get('dashboard.quickClients')}</span></a>
+      <a href="/admin/roles" class="btn btn-secondary w-full justify-start"><i data-lucide="shield"></i><span>{t.get('dashboard.quickRoles')}</span></a>
+      <a href="/admin/rules" class="btn btn-secondary w-full justify-start"><i data-lucide="route"></i><span>{t.get('dashboard.quickRules')}</span></a>
+      <a href="/admin/keys" class="btn btn-secondary w-full justify-start"><i data-lucide="key-round"></i><span>{t.get('dashboard.quickKeys')}</span></a>
+      <a href="/admin/audit" class="btn btn-secondary w-full justify-start"><i data-lucide="scroll-text"></i><span>{t.get('dashboard.quickAudit')}</span></a>
+    </div>
+  </section>
+</div>
+{/content}
+{/include}

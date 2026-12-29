@@ -114,6 +114,26 @@ public class PrincipalService {
                         ))));
     }
 
+    public Uni<PageResponse<PrincipalResponse>> findPrincipals(
+            PrincipalKind kind,
+            String search,
+            int page,
+            int size
+    ) {
+        return Panache.withSession(() -> principals.findPrincipals(kind, search, page, size)
+                .chain(result -> rolesByPrincipal(result)
+                        .map(rolesByPrincipal -> new PageResponse<>(
+                                result.content().stream()
+                                        .map(principal -> mapper.toPrincipalResponse(principal,
+                                                rolesByPrincipal.getOrDefault(principal.getId(), List.of())))
+                                        .toList(),
+                                result.page(),
+                                result.size(),
+                                result.totalElements(),
+                                result.totalPages()
+                        ))));
+    }
+
     private Uni<Map<UUID, List<Role>>> rolesByPrincipal(PageResponse<Principal> result) {
         return principalRoles.findRolesByPrincipalIds(
                 result.content().stream()

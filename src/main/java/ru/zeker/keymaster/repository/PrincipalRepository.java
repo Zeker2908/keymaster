@@ -1,5 +1,6 @@
 package ru.zeker.keymaster.repository;
 
+import io.quarkus.hibernate.reactive.panache.PanacheQuery;
 import io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase;
 import io.quarkus.panache.common.Sort;
 import io.smallrye.mutiny.Uni;
@@ -15,6 +16,7 @@ import ru.zeker.keymaster.util.ReactivePagination;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @ApplicationScoped
@@ -57,6 +59,22 @@ public class PrincipalRepository implements PanacheRepositoryBase<Principal, UUI
                 page,
                 size
         );
+    }
+
+    public Uni<PageResponse<Principal>> findPrincipals(PrincipalKind kind, String search, int page, int size) {
+        String normalized = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        PanacheQuery<Principal> query = normalized.isEmpty()
+                ? find("kind = ?1 order by login", kind)
+                : find("kind = ?1 and lower(login) like ?2 order by login", kind, "%" + normalized + "%");
+        return ReactivePagination.paginate(query, page, size);
+    }
+
+    public Uni<Long> countByKind(PrincipalKind kind) {
+        return count("kind = ?1", kind);
+    }
+
+    public Uni<Long> countByKindAndStatus(PrincipalKind kind, PrincipalStatus status) {
+        return count("kind = ?1 and status = ?2", kind, status);
     }
 
     public Uni<Subject> findSubjectByLogin(String login) {

@@ -1,0 +1,150 @@
+{#include admin/base}
+{#title}{pageTitle} · {t.get('app.title')}{/title}
+{#content}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{pageTitle}</h1>
+    <p class="page-subtitle">{pageSubtitle}</p>
+  </div>
+  <div class="page-actions">
+    <button type="button" class="btn btn-primary" data-modal-open="create-principal">
+      <i data-lucide="plus"></i>
+      <span>{#if isUser}{t.get('principals.newUser')}{#else}{t.get('principals.newClient')}{/if}</span>
+    </button>
+  </div>
+</div>
+
+<section class="card">
+  <form class="filter-bar" method="get" action="{pageUrl}">
+    <div class="filter-field">
+      <label for="principal-search" class="label">{t.get('principals.search')}</label>
+      <input id="principal-search" name="search" type="search" class="input" value="{search}"
+             placeholder="{#if isUser}{t.get('principals.searchUsersPlaceholder')}{#else}{t.get('principals.searchClientsPlaceholder')}{/if}"
+             hx-get="{contentUrl}" hx-target="#principals-content" hx-swap="innerHTML"
+             hx-trigger="input changed delay:350ms, search" hx-include="closest form">
+    </div>
+    <button type="submit" class="btn btn-secondary" hx-get="{contentUrl}" hx-target="#principals-content" hx-swap="innerHTML" hx-include="closest form">
+      <i data-lucide="search"></i><span>{t.get('principals.filter')}</span>
+    </button>
+    {#if search}
+      <a href="{pageUrl}" class="btn btn-ghost">{t.get('principals.clear')}</a>
+    {/if}
+  </form>
+
+  <div id="principals-content">
+    {#include admin/fragments/principals-content /}
+  </div>
+</section>
+
+{#if isUser}
+<div class="modal-overlay hidden" data-modal="create-principal" role="dialog" aria-modal="true" aria-labelledby="create-user-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="{createUrl}">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="create-user-title">{t.get('principals.createUserTitle')}</h2>
+        <p class="modal-description">{t.get('principals.createUserDescription')}</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="new-user-login" class="label">{t.get('common.login')}</label>
+        <input id="new-user-login" name="login" type="text" class="input" required minlength="3" maxlength="64"
+               pattern="[a-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project.user">
+        <p class="field-help">{t.get('principals.loginHelp')}</p>
+      </div>
+      <div class="field">
+        <label for="new-user-password" class="label">{t.get('common.password')}</label>
+        <input id="new-user-password" name="password" type="password" class="input" required maxlength="128" autocomplete="new-password">
+        <p class="field-help">{t.get('principals.passwordHelp')}</p>
+      </div>
+      <div>
+        <span class="label">{t.get('common.roles')}</span>
+        {#if availableRoles.isEmpty}
+          <p class="muted text-xs">{t.get('principals.noAssignableRoles')}</p>
+        {#else}
+          <div class="checkbox-grid">
+            {#for role in availableRoles}
+              <label class="checkbox-row">
+                <input type="checkbox" name="roles" value="{role.name}">
+                <span>
+                  <span class="block font-mono text-xs text-slate-200">{role.name}</span>
+                  {#if role.description}
+                    <span class="block text-[11px] text-slate-500">{role.description}</span>
+                  {/if}
+                </span>
+              </label>
+            {/for}
+          </div>
+        {/if}
+        <p class="field-help">{t.get('principals.accountRolePrefix')} <span class="mono">account</span> {t.get('principals.accountRoleSuffix')}</p>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="user-plus"></i><span>{t.get('principals.createUser')}</span></button>
+    </div>
+  </form>
+</div>
+{#else}
+<div class="modal-overlay hidden" data-modal="create-principal" role="dialog" aria-modal="true" aria-labelledby="create-client-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="{createUrl}" hx-target="#modal-root" hx-swap="innerHTML">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="create-client-title">{t.get('principals.createClientTitle')}</h2>
+        <p class="modal-description">{t.get('principals.createClientDescription')}</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="new-client-id" class="label">{t.get('principals.clientId')}</label>
+        <input id="new-client-id" name="clientId" type="text" class="input" required minlength="3" maxlength="64"
+               pattern="[a-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="project-backend">
+        <p class="field-help">{t.get('principals.loginHelp')}</p>
+      </div>
+      <div>
+        <span class="label">{t.get('common.roles')}</span>
+        {#if availableRoles.isEmpty}
+          <p class="muted text-xs">{t.get('principals.noClientRoles')}</p>
+        {#else}
+          <div class="checkbox-grid">
+            {#for role in availableRoles}
+              <label class="checkbox-row">
+                <input type="checkbox" name="roles" value="{role.name}">
+                <span>
+                  <span class="block font-mono text-xs text-slate-200">{role.name}</span>
+                  {#if role.description}
+                    <span class="block text-[11px] text-slate-500">{role.description}</span>
+                  {/if}
+                </span>
+              </label>
+            {/for}
+          </div>
+        {/if}
+        <p class="field-help">{t.get('principals.protectedRolesNote')}</p>
+        <div class="info-box mt-3 space-y-1.5" role="note">
+          <p><span class="font-medium">{t.get('principals.delegationNoteTitle')}</span></p>
+          <p>{t.get('principals.delegationNotePrefix')} <span class="font-mono">service=keymaster</span> {t.get('principals.delegationNoteOn')}
+            <a href="/admin/rules" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">{t.get('nav.rules')}</a>:</p>
+          <ul class="ml-4 list-disc space-y-0.5 font-mono text-[11px]">
+            <li>POST /api/keymaster/v1/admin/users</li>
+            <li>PUT /api/keymaster/v1/admin/users/&#123;id&#125;/password</li>
+          </ul>
+          <p>{t.get('principals.delegationNoteRolesPrefix')}
+            <a href="/admin/roles" target="_blank" rel="noopener" class="font-medium underline underline-offset-2">{t.get('nav.roles')}</a>.
+            {t.get('principals.delegationNoteRolesSuffix')}</p>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="server"></i><span>{t.get('principals.createClient')}</span></button>
+    </div>
+  </form>
+</div>
+{/if}
+{/content}
+{/include}

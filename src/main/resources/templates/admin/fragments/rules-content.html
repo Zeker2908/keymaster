@@ -1,0 +1,226 @@
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title"><i data-lucide="shield"></i><span>{t.get('rules.roleRules')}</span></h2>
+      <p class="card-subtitle">{t.fmt1('rules.roleRulesSubtitle', roleTotalElements)}</p>
+    </div>
+  </div>
+
+  <form class="filter-bar" method="get" action="/admin/rules"
+        hx-get="/admin/rules/content" hx-target="#rules-content" hx-swap="innerHTML">
+    <input type="hidden" name="publicService" value="{publicService}">
+    <input type="hidden" name="publicPage" value="{publicPage}">
+    <div class="filter-field">
+      <label for="role-filter" class="label">{t.get('rules.role')}</label>
+      <select id="role-filter" name="role" class="select"
+              hx-get="/admin/rules/content" hx-trigger="change" hx-target="#rules-content" hx-swap="innerHTML" hx-include="closest form">
+        <option value="">{t.get('rules.allRoles')}</option>
+        {#for role in allRoles}
+          {#if roleFilter == role.name}
+            <option value="{role.name}" selected>{role.name}</option>
+          {#else}
+            <option value="{role.name}">{role.name}</option>
+          {/if}
+        {/for}
+      </select>
+    </div>
+    <div class="filter-field">
+      <label for="role-service-filter" class="label">{t.get('rules.service')}</label>
+      <input id="role-service-filter" name="roleService" type="text" class="input" value="{roleService}" list="role-service-list" placeholder="{t.get('rules.anyService')}"
+             hx-get="/admin/rules/content" hx-trigger="change, search" hx-target="#rules-content" hx-swap="innerHTML" hx-include="closest form">
+      <datalist id="role-service-list">
+        {#for service in roleServices}
+          <option value="{service}"></option>
+        {/for}
+      </datalist>
+    </div>
+    <button type="submit" class="btn btn-secondary" hx-get="/admin/rules/content" hx-target="#rules-content" hx-swap="innerHTML" hx-include="closest form">
+      <i data-lucide="filter"></i><span>{t.get('rules.apply')}</span>
+    </button>
+    {#if roleFilter || roleService}
+      <a href="/admin/rules" class="btn btn-ghost">{t.get('rules.reset')}</a>
+    {/if}
+  </form>
+
+  {#if roleRules.content.isEmpty}
+    <div class="empty-state">
+      <i data-lucide="route"></i>
+      <p>{t.get('rules.noRoleRules')}</p>
+    </div>
+  {#else}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{t.get('rules.colRole')}</th>
+            <th>{t.get('rules.colService')}</th>
+            <th>{t.get('rules.colMethod')}</th>
+            <th>{t.get('rules.colPath')}</th>
+            <th>{t.get('rules.colOrigin')}</th>
+            <th>{t.get('rules.colCreated')}</th>
+            <th class="text-right">{t.get('rules.colAction')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#for rule in roleRules.content}
+            <tr>
+              <td><span class="role-chip text-cyan-200">{rule.role}</span></td>
+              <td class="text-slate-200">{rule.service}</td>
+              <td><span class="badge badge-slate font-mono">{rule.method}</span></td>
+              <td class="mono break-all text-slate-300">{rule.path}</td>
+              <td>
+                {#if rule.system}
+                  <span class="badge badge-amber"><i data-lucide="lock"></i>{t.get('rules.system')}</span>
+                {#else}
+                  <span class="badge badge-slate">{t.get('rules.custom')}</span>
+                {/if}
+              </td>
+              <td class="whitespace-nowrap mono text-slate-400">{ui:date(rule.createdAt)}</td>
+              <td class="text-right">
+                {#if rule.system}
+                  <span class="text-[11px] text-slate-500">{t.get('rules.protected')}</span>
+                {#else}
+                  <button type="button" class="btn btn-danger btn-sm" hx-delete="/admin/rules/role/{rule.role}/{rule.id}"
+                          hx-confirm="{t.fmt3('rules.deleteRoleConfirm', rule.method, rule.path, rule.role)}">
+                    <i data-lucide="trash-2"></i><span>{t.get('rules.delete')}</span>
+                  </button>
+                {/if}
+              </td>
+            </tr>
+          {/for}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+
+  {#if roleTotalElements > 0}
+    <div class="pagination">
+      <p>{t.fmt3('pagination.pageOf', rolePageNumber, roleTotalPages, roleTotalElements)}</p>
+      <div class="pagination-links">
+        {#if roleHasPrev}
+          <a class="pagination-btn" href="{ui:pageUrl('/admin/rules', roleQuery, 'rolePage', rolePrevPage)}"
+             hx-get="{ui:pageUrl('/admin/rules/content', roleQuery, 'rolePage', rolePrevPage)}" hx-target="#rules-content" hx-swap="innerHTML">
+            <i data-lucide="chevron-left"></i><span>{t.get('pagination.previous')}</span>
+          </a>
+        {#else}
+          <span class="pagination-btn pagination-btn-disabled"><i data-lucide="chevron-left"></i><span>{t.get('pagination.previous')}</span></span>
+        {/if}
+        <span class="px-2 font-mono text-[11px] text-slate-500">{rolePageNumber} / {roleTotalPages}</span>
+        {#if roleHasNext}
+          <a class="pagination-btn" href="{ui:pageUrl('/admin/rules', roleQuery, 'rolePage', roleNextPage)}"
+             hx-get="{ui:pageUrl('/admin/rules/content', roleQuery, 'rolePage', roleNextPage)}" hx-target="#rules-content" hx-swap="innerHTML">
+            <span>{t.get('pagination.next')}</span><i data-lucide="chevron-right"></i>
+          </a>
+        {#else}
+          <span class="pagination-btn pagination-btn-disabled"><span>{t.get('pagination.next')}</span><i data-lucide="chevron-right"></i></span>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</section>
+
+<section class="card mt-6">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title"><i data-lucide="globe"></i><span>{t.get('rules.publicRules')}</span></h2>
+      <p class="card-subtitle">{t.fmt1('rules.publicRulesSubtitle', publicTotalElements)}</p>
+    </div>
+  </div>
+
+  <form class="filter-bar" method="get" action="/admin/rules"
+        hx-get="/admin/rules/content" hx-target="#rules-content" hx-swap="innerHTML">
+    <input type="hidden" name="role" value="{roleFilter}">
+    <input type="hidden" name="roleService" value="{roleService}">
+    <input type="hidden" name="rolePage" value="{rolePage}">
+    <div class="filter-field">
+      <label for="public-service-filter" class="label">{t.get('rules.service')}</label>
+      <input id="public-service-filter" name="publicService" type="text" class="input" value="{publicService}" list="public-service-list" placeholder="{t.get('rules.anyService')}"
+             hx-get="/admin/rules/content" hx-trigger="change, search" hx-target="#rules-content" hx-swap="innerHTML" hx-include="closest form">
+      <datalist id="public-service-list">
+        {#for service in publicServices}
+          <option value="{service}"></option>
+        {/for}
+      </datalist>
+    </div>
+    <button type="submit" class="btn btn-secondary" hx-get="/admin/rules/content" hx-target="#rules-content" hx-swap="innerHTML" hx-include="closest form">
+      <i data-lucide="filter"></i><span>{t.get('rules.apply')}</span>
+    </button>
+    {#if publicService}
+      <a href="/admin/rules" class="btn btn-ghost">{t.get('rules.reset')}</a>
+    {/if}
+  </form>
+
+  {#if publicRules.content.isEmpty}
+    <div class="empty-state">
+      <i data-lucide="globe"></i>
+      <p>{t.get('rules.noPublicRules')}</p>
+    </div>
+  {#else}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{t.get('rules.colService')}</th>
+            <th>{t.get('rules.colMethod')}</th>
+            <th>{t.get('rules.colPath')}</th>
+            <th>{t.get('rules.colOrigin')}</th>
+            <th>{t.get('rules.colCreated')}</th>
+            <th class="text-right">{t.get('rules.colAction')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#for rule in publicRules.content}
+            <tr>
+              <td class="text-slate-200">{rule.service}</td>
+              <td><span class="badge badge-slate font-mono">{rule.method}</span></td>
+              <td class="mono break-all text-slate-300">{rule.path}</td>
+              <td>
+                {#if rule.system}
+                  <span class="badge badge-amber"><i data-lucide="lock"></i>{t.get('rules.system')}</span>
+                {#else}
+                  <span class="badge badge-slate">{t.get('rules.custom')}</span>
+                {/if}
+              </td>
+              <td class="whitespace-nowrap mono text-slate-400">{ui:date(rule.createdAt)}</td>
+              <td class="text-right">
+                {#if rule.system}
+                  <span class="text-[11px] text-slate-500">{t.get('rules.protected')}</span>
+                {#else}
+                  <button type="button" class="btn btn-danger btn-sm" hx-delete="/admin/rules/public/{rule.id}"
+                          hx-confirm="{t.fmt3('rules.deletePublicConfirm', rule.method, rule.path, rule.service)}">
+                    <i data-lucide="trash-2"></i><span>{t.get('rules.delete')}</span>
+                  </button>
+                {/if}
+              </td>
+            </tr>
+          {/for}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+
+  {#if publicTotalElements > 0}
+    <div class="pagination">
+      <p>{t.fmt3('pagination.pageOf', publicPageNumber, publicTotalPages, publicTotalElements)}</p>
+      <div class="pagination-links">
+        {#if publicHasPrev}
+          <a class="pagination-btn" href="{ui:pageUrl('/admin/rules', publicQuery, 'publicPage', publicPrevPage)}"
+             hx-get="{ui:pageUrl('/admin/rules/content', publicQuery, 'publicPage', publicPrevPage)}" hx-target="#rules-content" hx-swap="innerHTML">
+            <i data-lucide="chevron-left"></i><span>{t.get('pagination.previous')}</span>
+          </a>
+        {#else}
+          <span class="pagination-btn pagination-btn-disabled"><i data-lucide="chevron-left"></i><span>{t.get('pagination.previous')}</span></span>
+        {/if}
+        <span class="px-2 font-mono text-[11px] text-slate-500">{publicPageNumber} / {publicTotalPages}</span>
+        {#if publicHasNext}
+          <a class="pagination-btn" href="{ui:pageUrl('/admin/rules', publicQuery, 'publicPage', publicNextPage)}"
+             hx-get="{ui:pageUrl('/admin/rules/content', publicQuery, 'publicPage', publicNextPage)}" hx-target="#rules-content" hx-swap="innerHTML">
+            <span>{t.get('pagination.next')}</span><i data-lucide="chevron-right"></i>
+          </a>
+        {#else}
+          <span class="pagination-btn pagination-btn-disabled"><span>{t.get('pagination.next')}</span><i data-lucide="chevron-right"></i></span>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</section>

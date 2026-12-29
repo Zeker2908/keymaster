@@ -46,6 +46,16 @@ public class RoleDelegationRepository implements PanacheRepositoryBase<RoleDeleg
                 .map(Objects::nonNull);
     }
 
+    public Uni<List<RoleDelegation>> findAllOrdered() {
+        return find("""
+                select d
+                from RoleDelegation d
+                join fetch d.managerRole
+                join fetch d.assignableRole
+                order by d.managerRole.name, d.assignableRole.name
+                """).list();
+    }
+
     public Uni<Boolean> existsByAssignableRoleId(UUID assignableRoleId) {
         return find("assignableRole.id = ?1", assignableRoleId)
                 .firstResult()

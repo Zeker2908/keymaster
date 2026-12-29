@@ -1,0 +1,141 @@
+{#include admin/base}
+{#title}{t.get('keys.title')} · {t.get('app.title')}{/title}
+{#content}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{t.get('keys.title')}</h1>
+    <p class="page-subtitle">{pageSubtitle}</p>
+  </div>
+  <div class="page-actions">
+    <button type="button" class="btn btn-primary" data-modal-open="schedule-successor">
+      <i data-lucide="rotate-cw"></i><span>{t.get('keys.schedule')}</span>
+    </button>
+  </div>
+</div>
+
+<div class="info-box mb-5 flex items-start gap-2.5">
+  <i data-lucide="eye-off"></i>
+  <span>{t.get('keys.info')}</span>
+</div>
+
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title"><i data-lucide="key-round"></i><span>{t.get('keys.lifecycle')}</span></h2>
+      <p class="card-subtitle">{t.get('keys.lifecycleSubtitle')}</p>
+    </div>
+    <span class="badge badge-slate">{t.fmt1('keys.total', keys.size)}</span>
+  </div>
+
+  {#if keys.isEmpty}
+    <div class="empty-state">
+      <i data-lucide="key-round"></i>
+      <p>{t.get('keys.empty')}</p>
+    </div>
+  {#else}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{t.get('keys.colKeyId')}</th>
+            <th>{t.get('keys.colAlgorithm')}</th>
+            <th>{t.get('keys.colState')}</th>
+            <th>{t.get('keys.colActivate')}</th>
+            <th>{t.get('keys.colRetire')}</th>
+            <th>{t.get('keys.colRemove')}</th>
+            <th>{t.get('keys.colCreated')}</th>
+            <th class="text-right">{t.get('keys.colActions')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#for key in keys}
+            <tr>
+              <td>
+                <div class="flex items-start gap-2">
+                  <span class="mono max-w-[220px] break-all text-slate-300">{key.kid}</span>
+                  <button type="button" class="btn-icon shrink-0" data-copy="{key.kid}" title="{t.get('keys.copyKeyId')}" aria-label="{t.get('keys.copyKeyId')}">
+                    <i data-lucide="copy"></i>
+                  </button>
+                </div>
+              </td>
+              <td><span class="badge badge-slate font-mono">{key.algorithm.name}</span></td>
+              <td>
+                {#if key.state.name == 'ACTIVE'}
+                  <span class="badge badge-green"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>{t.get('keys.state.active')}</span>
+                {#else if key.state.name == 'PENDING'}
+                  <span class="badge badge-blue"><span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span>{t.get('keys.state.pending')}</span>
+                {#else if key.state.name == 'PLANNED'}
+                  <span class="badge badge-blue"><span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span>{t.get('keys.state.planned')}</span>
+                {#else if key.state.name == 'RETIRED'}
+                  <span class="badge badge-amber">{t.get('keys.state.retired')}</span>
+                {#else if key.state.name == 'REVOKED'}
+                  <span class="badge badge-red">{t.get('keys.state.revoked')}</span>
+                {#else if key.state.name == 'REMOVED'}
+                  <span class="badge badge-slate">{t.get('keys.state.removed')}</span>
+                {#else}
+                  <span class="badge badge-slate">{key.state.name}</span>
+                {/if}
+              </td>
+              <td class="whitespace-nowrap mono text-slate-400">{ui:dateTime(key.activateAt)}</td>
+              <td class="whitespace-nowrap mono text-slate-500">{ui:dateTime(key.retireAt)}</td>
+              <td class="whitespace-nowrap mono text-slate-500">{ui:dateTime(key.removeAt)}</td>
+              <td class="whitespace-nowrap mono text-slate-400">{ui:date(key.createdAt)}</td>
+              <td class="text-right">
+                {#if key.state.name == 'REMOVED' || key.state.name == 'REVOKED'}
+                  <span class="text-[11px] text-slate-500">{t.get('keys.revokedNote')}</span>
+                {#else}
+                  <form hx-post="/admin/keys/{key.kid}/revoke" class="inline-flex flex-wrap items-center justify-end gap-2"
+                        hx-confirm="{t.fmt1('keys.revokeConfirm', key.kid)}">
+                    <input type="hidden" name="csrf" value="{csrfToken}">
+                    <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400" title="{t.get('keys.forceTitle')}">
+                      <input type="checkbox" name="force" value="true" class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 accent-amber-500">
+                      <span>{t.get('keys.force')}</span>
+                    </label>
+                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="ban"></i><span>{t.get('keys.revoke')}</span></button>
+                  </form>
+                {/if}
+              </td>
+            </tr>
+          {/for}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+</section>
+
+<div class="modal-overlay hidden" data-modal="schedule-successor" role="dialog" aria-modal="true" aria-labelledby="schedule-successor-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="/admin/keys">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="schedule-successor-title">{t.get('keys.scheduleTitle')}</h2>
+        <p class="modal-description">{t.get('keys.scheduleDescription')}</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="key-algorithm" class="label">{t.get('keys.algorithm')}</label>
+        <select id="key-algorithm" name="algorithm" class="select">
+          <option value="">{t.fmt1('keys.algorithmDefault', defaultAlgorithm.name)}</option>
+          {#for algorithm in allowedAlgorithms}
+            <option value="{algorithm.name}">{algorithm.name}</option>
+          {/for}
+        </select>
+        <p class="field-help">{t.get('keys.algorithmHelp')}</p>
+      </div>
+      <div class="field">
+        <label for="key-activate-at" class="label">{t.get('keys.activateAt')}</label>
+        <input id="key-activate-at" name="activateAt" type="datetime-local" class="input">
+        <p class="field-help">{t.get('keys.activateAtHelp')}</p>
+      </div>
+      <div class="warn-box">{t.get('keys.rotateWarn')}</div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-primary"><i data-lucide="rotate-cw"></i><span>{t.get('keys.scheduleSubmit')}</span></button>
+    </div>
+  </form>
+</div>
+{/content}
+{/include}

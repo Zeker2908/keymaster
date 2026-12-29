@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{t.get('error.pageTitle')}</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/admin/assets/css/admin.css">
+  <script src="/admin/assets/js/lucide.min.js" defer></script>
+  <script src="/admin/assets/js/app.js" defer></script>
+</head>
+<body class="login-page"
+      data-flash-type=""
+      data-flash-message=""
+      data-i18n-request-failed="{t.get('js.requestFailed')}"
+      data-i18n-request-rejected="{t.get('js.requestRejected')}"
+      data-i18n-request-too-large="{t.get('js.requestTooLarge')}"
+      data-i18n-too-many-requests="{t.get('js.tooManyRequests')}"
+      data-i18n-copied="{t.get('js.copied')}"
+      data-i18n-clipboard-unavailable="{t.get('js.clipboardUnavailable')}"
+      data-i18n-network-error="{t.get('js.networkError')}"
+      data-i18n-timeout="{t.get('js.timeout')}"
+      data-i18n-swap-error="{t.get('js.swapError')}">
+  <main class="login-card">
+    <form method="get" action="/language" class="lang-switch lang-switch-login" aria-label="{t.get('language.label')}">
+      <input type="hidden" name="return" value="{currentPath}">
+      <button type="submit" name="lang" value="ru" class="lang-option{#if language == 'ru'} lang-option-active{/if}" title="{t.get('language.ru')}">{t.get('language.short.ru')}</button>
+      <button type="submit" name="lang" value="en" class="lang-option{#if language == 'en'} lang-option-active{/if}" title="{t.get('language.en')}">{t.get('language.short.en')}</button>
+    </form>
+
+    <div class="mb-6 flex items-center gap-3">
+      <span class="brand-mark"><i data-lucide="shield-alert"></i></span>
+      <div>
+        <p class="text-base font-semibold tracking-tight text-slate-50">KeyMaster Admin</p>
+        <p class="text-xs text-slate-500">{t.get('error.brandSub')}</p>
+      </div>
+    </div>
+
+    <p class="font-mono text-5xl font-semibold tracking-tight text-cyan-300">{errorStatus}</p>
+    <h1 class="mt-3 text-lg font-semibold text-slate-50">{errorMessage}</h1>
+    <p class="mt-2 text-sm leading-relaxed text-slate-400">{t.get('error.description')}</p>
+
+    <div class="mt-7 flex flex-wrap gap-2">
+      <a href="/admin" class="btn btn-primary"><i data-lucide="layout-dashboard"></i><span>{t.get('nav.dashboard')}</span></a>
+      <a href="/login" class="btn btn-secondary"><i data-lucide="log-in"></i><span>{t.get('error.signIn')}</span></a>
+    </div>
+  </main>
+</body>
+</html>

@@ -11,7 +11,8 @@ import org.eclipse.microprofile.openapi.annotations.security.SecuritySchemes;
 @OpenAPIDefinition(
         info = @Info(
                 title = "Keymaster API",
-                version = "1.0.0",
+                // Overridden at build time by quarkus.smallrye-openapi.info-version.
+                version = "",
                 description = """
                         Identity & Access Service: выдача JWT, публикация JWKS и управление
                         пользователями, ролями и правилами доступа для API-гейтвея.

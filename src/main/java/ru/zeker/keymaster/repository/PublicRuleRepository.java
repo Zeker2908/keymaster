@@ -29,6 +29,12 @@ public class PublicRuleRepository implements PanacheRepositoryBase<PublicRule, U
         return ReactivePagination.paginate(query, page, size);
     }
 
+    public Uni<List<String>> findDistinctServices() {
+        return find("select distinct pr.service from PublicRule pr order by pr.service")
+                .project(String.class)
+                .list();
+    }
+
     public Uni<Long> removeById(UUID id) {
         return delete("id = ?1", id);
     }

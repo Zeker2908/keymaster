@@ -1,9 +1,11 @@
 package ru.zeker.keymaster;
 
+import io.quarkus.vertx.VertxContextSupport;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
 import io.vertx.mutiny.sqlclient.Pool;
+import io.smallrye.mutiny.Uni;
 import io.vertx.mutiny.sqlclient.Tuple;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
@@ -276,4 +278,19 @@ public abstract class IntegrationTestBase {
                     .await().atMost(TIMEOUT);
         }
     }
+    protected <T> T awaitUni(java.util.function.Supplier<Uni<T>> uniSupplier) {
+        try {
+            return VertxContextSupport.subscribeAndAwait(
+                    () -> uniSupplier.get().ifNoItem().after(TIMEOUT).fail());
+        } catch (Throwable failure) {
+            if (failure instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException(failure);
+        }
+    }
+
 }

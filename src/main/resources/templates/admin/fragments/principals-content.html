@@ -1,0 +1,84 @@
+{#if items.content.isEmpty}
+<div class="empty-state">
+  <i data-lucide="search"></i>
+  <p>{#if search}{t.fmt1('principals.emptyNoResults', search)}{#else}{#if isUser}{t.get('principals.emptyNoUsers')}{#else}{t.get('principals.emptyNoClients')}{/if}{/if}</p>
+</div>
+{#else}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>{t.get('principals.colPrincipal')}</th>
+        <th>{t.get('principals.colStatus')}</th>
+        <th>{t.get('principals.colRoles')}</th>
+        <th>{t.get('principals.colCreated')}</th>
+        <th class="text-right">{t.get('principals.colActions')}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#for principal in items.content}
+        <tr>
+          <td>
+            <div class="flex items-center gap-3">
+              <span class="avatar">{ui:initials(principal.login)}</span>
+              <div class="min-w-0">
+                <a href="/admin/principals/{principal.id}" class="block truncate font-medium text-slate-100 hover:text-cyan-300">{principal.login}</a>
+                <span class="mono muted">{ui:truncate(principal.id, 24)}</span>
+              </div>
+            </div>
+          </td>
+          <td>
+            {#if principal.status.name == 'ACTIVE'}
+              <span class="badge badge-green"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>{t.get('principals.active')}</span>
+            {#else}
+              <span class="badge badge-red"><span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span>{t.get('principals.disabled')}</span>
+            {/if}
+          </td>
+          <td>
+            <div class="flex flex-wrap gap-1.5">
+              {#if principal.roles.isEmpty}
+                <span class="muted text-xs">{t.get('principals.noRoles')}</span>
+              {#else}
+                {#for role in principal.roles}
+                  <span class="role-chip">{role.name}</span>
+                {/for}
+              {/if}
+            </div>
+          </td>
+          <td class="whitespace-nowrap mono text-slate-400">{ui:date(principal.createdAt)}</td>
+          <td class="text-right">
+            <a href="/admin/principals/{principal.id}" class="btn btn-secondary btn-sm">
+              <span>{t.get('principals.manage')}</span><i data-lucide="chevron-right"></i>
+            </a>
+          </td>
+        </tr>
+      {/for}
+    </tbody>
+  </table>
+</div>
+{/if}
+
+{#if totalElements > 0}
+<div class="pagination">
+  <p>{t.fmt3('pagination.pageOf', pageNumber, totalPages, totalElements)}</p>
+  <div class="pagination-links">
+    {#if hasPrev}
+      <a class="pagination-btn" href="{ui:pageUrl(pageUrl, query, 'page', prevPage)}"
+         hx-get="{ui:pageUrl(contentUrl, query, 'page', prevPage)}" hx-target="#principals-content" hx-swap="innerHTML">
+        <i data-lucide="chevron-left"></i><span>{t.get('pagination.previous')}</span>
+      </a>
+    {#else}
+      <span class="pagination-btn pagination-btn-disabled"><i data-lucide="chevron-left"></i><span>{t.get('pagination.previous')}</span></span>
+    {/if}
+    <span class="px-2 font-mono text-[11px] text-slate-500">{pageNumber} / {totalPages}</span>
+    {#if hasNext}
+      <a class="pagination-btn" href="{ui:pageUrl(pageUrl, query, 'page', nextPage)}"
+         hx-get="{ui:pageUrl(contentUrl, query, 'page', nextPage)}" hx-target="#principals-content" hx-swap="innerHTML">
+        <span>{t.get('pagination.next')}</span><i data-lucide="chevron-right"></i>
+      </a>
+    {#else}
+      <span class="pagination-btn pagination-btn-disabled"><span>{t.get('pagination.next')}</span><i data-lucide="chevron-right"></i></span>
+    {/if}
+  </div>
+</div>
+{/if}

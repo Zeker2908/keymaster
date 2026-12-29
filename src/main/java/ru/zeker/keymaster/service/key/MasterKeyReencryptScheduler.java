@@ -7,6 +7,7 @@ import io.vertx.core.Context;
 import io.vertx.core.Vertx;
 import jakarta.enterprise.context.ApplicationScoped;
 import lombok.extern.slf4j.Slf4j;
+import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.config.KeysConfig;
 import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
 import ru.zeker.keymaster.service.metrics.SigningKeyMetrics;
@@ -16,17 +17,20 @@ import ru.zeker.keymaster.service.metrics.SigningKeyMetrics;
 public class MasterKeyReencryptScheduler {
 
     private final SigningKeyService keys;
+    private final AdminSessionStore sessions;
     private final SigningKeyMetrics metrics;
     private final Vertx vertx;
     private final boolean enabled;
 
     public MasterKeyReencryptScheduler(
             SigningKeyService keys,
+            AdminSessionStore sessions,
             KeysConfig config,
             SigningKeyMetrics metrics,
             Vertx vertx
     ) {
         this.keys = keys;
+        this.sessions = sessions;
         this.metrics = metrics;
         this.vertx = vertx;
         this.enabled = config.masterKeyReencryptSchedulerEnabled();
@@ -34,6 +38,8 @@ public class MasterKeyReencryptScheduler {
 
     public Uni<Void> tick() {
         return keys.reencryptStaleKeys()
+                .chain(keyResult -> sessions.reencryptStaleSessions()
+                        .map(sessionResult -> combine(keyResult, sessionResult)))
                 .invoke(this::report)
                 .replaceWithVoid();
     }
@@ -59,6 +65,17 @@ public class MasterKeyReencryptScheduler {
                     log.error("Scheduled master key re-encryption tick failed", failure);
                 })
                 .onFailure().recoverWithNull();
+    }
+
+    private static MasterKeyReencryptionResult combine(
+            MasterKeyReencryptionResult keys,
+            MasterKeyReencryptionResult sessions
+    ) {
+        return new MasterKeyReencryptionResult(
+                keys.reencrypted() + sessions.reencrypted(),
+                keys.failed() + sessions.failed(),
+                keys.remaining() + sessions.remaining()
+        );
     }
 
     private void report(MasterKeyReencryptionResult result) {

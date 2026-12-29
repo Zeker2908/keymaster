@@ -21,6 +21,10 @@ public class RoleRepository implements PanacheRepositoryBase<Role, UUID> {
         return find("name = ?1", name).firstResult();
     }
 
+    public Uni<List<Role>> findAllOrdered() {
+        return find("order by name").list();
+    }
+
     public Uni<Role> lockByName(String name) {
         return find("name = ?1", name)
                 .withLock(LockModeType.PESSIMISTIC_WRITE)
