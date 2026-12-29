@@ -50,7 +50,7 @@ JWT-токены · JWKS · RBAC-правила · API-клиенты · рот�
 | **Ключи подписи** | RS256/384/512, PS256/384/512, ES256/384/512; шифрованное хранение AES-256-GCM, предпубликация, плановая и экстренная ротация, JWKS |
 | **Безопасность** | Argon2id с ограниченным пулом хэширования, троттлинг входа и токенов, экранирование секретов в логах, append-only аудит |
 | **Наблюдаемость** | Health checks, метрики Prometheus, логи с `requestId`/`userId`, готовый Grafana-дашборд, OpenAPI/Swagger UI |
-| **Admin UI** | Встроенная консоль на Qute/HTMX/Alpine/Tailwind: отдельный loopback-listener (выключен по умолчанию), серверные сессии, роли/пользователи/клиенты/правила/ключи/аудит |
+| **Admin UI** | Встроенная консоль на Qute/HTMX/Alpine/Tailwind: отдельный loopback-listener (выключен по умолчанию), серверные сессии в PostgreSQL (общие для нескольких инстансов), роли/пользователи/клиенты/правила/ключи/аудит |
 
 ## Архитектура
 
@@ -191,7 +191,8 @@ java -jar target/quarkus-app/quarkus-run.jar
 Встроенная административная консоль на Qute + HTMX + Alpine.js + Tailwind CSS поднимается отдельным HTTP-listener'ом и по умолчанию **выключена**. Runtime Node.js и внешние CDN не нужны: статические ресурсы и шаблоны поставляются внутри приложения.
 
 - **Включение:** `ADMIN_UI_ENABLED=true` (bind только на loopback: `ADMIN_UI_HOST=127.0.0.1`, порт `ADMIN_UI_PORT=8083`). Не-loopback host отклоняется при старте.
-- **Доступ:** нужен пользователь с ролью `admin`; вход идёт через существующий `AuthService`, а браузер получает только `HttpOnly; Secure; SameSite=Strict` host-only cookie `__Host-km_admin`. JWT и refresh-токены остаются в памяти сервера.
+- **Доступ:** нужен пользователь с ролью `admin`; вход идёт через существующий `AuthService`, а браузер получает только `HttpOnly; Secure; SameSite=Strict` host-only cookie `__Host-km_admin`.
+- **Сессии в БД:** серверные сессии хранятся в таблице `admin_session`, поэтому несколько инстансов приложения используют одни и те же сессии и переживают перезапуск. В БД лежит только SHA-256-хеш идентификатора сессии; access-, refresh- и CSRF-токены зашифрованы AES-GCM мастер-ключом (`KeyCipher`) с AAD, привязанным к хешу сессии, чтобы дамп или резервная копия БД не раскрывали действующие bearer-токены. Ротация refresh-токенов сериализуется блокировкой строки сессии, просроченные сессии удаляются фоновой очисткой с отзывом refresh-токенов, а при ротации мастер-ключа активные сессии перешифровываются фоновой задачей вместе с signing-ключами ([ADR-024](docs/adr/024-master-key-rotation.md)).
 - **Параметры:** `ADMIN_UI_SESSION_TTL` (`PT12H`), `ADMIN_UI_MAX_SESSIONS` (`1000`), `ADMIN_UI_CLEANUP_INTERVAL` (`PT1M`), `ADMIN_UI_ACCESS_REFRESH_LEEWAY` (`PT1M`), `ADMIN_UI_COOKIE_NAME` (`__Host-km_admin`).
 - **HTTPS:** cookie имеет флаг `Secure`. Listener отдаёт HTTP на loopback, поэтому для доступа из браузера публикуйте его через TLS reverse proxy: прокси должен сохранять `Host` и передавать `X-Forwarded-Proto: https` (Origin/Referer проверяются по `Host` и этой схеме).
 - **Разделы:** Dashboard, Users, API Clients, Roles & Delegations, Access Rules, Signing Keys, Audit Log. Все изменения идут через существующие сервисы KeyMaster, а действия администратора пишутся в append-only аудит.
@@ -366,7 +367,7 @@ docker pull zeker2908/keymaster:latest
 | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | — (`%prod`) | Подключение к PostgreSQL |
 | `JWT_ISSUER` | — (`%prod`) | Значение `iss` в access-токенах |
 | `JWT_AUDIENCE` | — (`%prod`) | Значение `aud`; должно совпадать с конфигом гейтвея |
-| `KEYMASTER_MASTER_KEYS` | — (`%prod`) | JSON-кольцо мастер-ключей AES-256-GCM для приватных ключей: `{"active_version":N,"keys":{"N":"<base64 32 bytes>"}}`; аварийная ротация — [ADR-024](docs/adr/024-master-key-rotation.md) |
+| `KEYMASTER_MASTER_KEYS` | — (`%prod`) | JSON-кольцо мастер-ключей AES-256-GCM для приватных ключей и секретов админ-сессий: `{"active_version":N,"keys":{"N":"<base64 32 bytes>"}}`; аварийная ротация — [ADR-024](docs/adr/024-master-key-rotation.md) |
 | `OPENAPI_ENABLED` | `false` | Включает `/openapi` на management-порту `9000` |
 | `SWAGGER_UI_ENABLED` | `false` | Включает `/swagger-ui` на management-порту `9000` независимо от OpenAPI |
 | `BOOTSTRAP_ADMIN_ENABLED` | `false` | Создать первого админа при старте, если нет ни одного активного |
@@ -528,9 +529,9 @@ docker compose up -d keymaster
 - `keymaster_signing_rotation_actions_total{action}` — выполненные действия ротации (`CreateSuccessor`, `RepairCurrent`, `PromoteSuccessor`, `EmergencyKey`).
 - `keymaster_signing_key_too_old_total` — тики, на которых активный ключ старше `rotation-period + rotation-tolerance`.
 - `keymaster_signing_rotation_failures_total` — упавшие тики планировщика ротации.
-- `keymaster_master_key_reencrypt_pending` — сколько signing-строк ещё зашифровано не активной версией мастер-ключа.
-- `keymaster_master_key_reencrypted_total` — успешно перешифрованные signing-ключи.
-- `keymaster_master_key_reencrypt_failures_total` — ошибки расшифровки/перешифрования строк.
+- `keymaster_master_key_reencrypt_pending` — сколько signing-строк и активных админ-сессий ещё зашифровано не активной версией мастер-ключа.
+- `keymaster_master_key_reencrypted_total` — успешно перешифрованные signing-ключи и админ-сессии.
+- `keymaster_master_key_reencrypt_failures_total` — ошибки расшифровки/перешифрования signing-строк и админ-сессий.
 - `keymaster_master_key_reencrypt_tick_failures_total` — упавшие тики планировщика перешифрования.
 
 Готовый дашборд Grafana «Keymaster — стенд» лежит в [`monitoring/grafana/dashboards/keymaster.json`](monitoring/grafana/dashboards/keymaster.json) и провижинится автоматически. Логи собираются Alloy из stdout контейнеров и отправляются в Loki; в логах есть `requestId` и `userId`.

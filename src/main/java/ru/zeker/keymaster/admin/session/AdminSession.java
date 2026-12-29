@@ -1,14 +1,9 @@
 package ru.zeker.keymaster.admin.session;
 
-import ru.zeker.keymaster.admin.view.FlashMessage;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class AdminSession {
 
@@ -19,15 +14,13 @@ public final class AdminSession {
     private final Instant createdAt;
     private final Instant expiresAt;
     private final Instant refreshAbsoluteExpiresAt;
-    private final AtomicLong lastSeenAt;
-    private final AtomicReference<CompletableFuture<Void>> refreshInFlight = new AtomicReference<>();
-    private final AtomicReference<FlashMessage> flash = new AtomicReference<>();
 
-    private volatile List<String> roles;
-    private volatile String accessToken;
-    private volatile Instant accessExpiresAt;
-    private volatile String refreshToken;
-    private volatile Instant refreshExpiresAt;
+    private List<String> roles;
+    private Instant lastSeenAt;
+    private String accessToken;
+    private Instant accessExpiresAt;
+    private String refreshToken;
+    private Instant refreshExpiresAt;
 
     public AdminSession(
             String sessionIdHash,
@@ -41,7 +34,8 @@ public final class AdminSession {
             Instant refreshAbsoluteExpiresAt,
             Instant expiresAt,
             String csrfToken,
-            Instant createdAt
+            Instant createdAt,
+            Instant lastSeenAt
     ) {
         this.sessionIdHash = sessionIdHash;
         this.userId = userId;
@@ -55,7 +49,7 @@ public final class AdminSession {
         this.expiresAt = expiresAt;
         this.csrfToken = csrfToken;
         this.createdAt = createdAt;
-        this.lastSeenAt = new AtomicLong(createdAt.toEpochMilli());
+        this.lastSeenAt = lastSeenAt == null ? createdAt : lastSeenAt;
     }
 
     public String sessionIdHash() {
@@ -87,7 +81,7 @@ public final class AdminSession {
     }
 
     public Instant lastSeenAt() {
-        return Instant.ofEpochMilli(lastSeenAt.get());
+        return lastSeenAt;
     }
 
     public List<String> roles() {
@@ -114,7 +108,7 @@ public final class AdminSession {
         return refreshExpiresAt;
     }
 
-    public synchronized void updateTokens(
+    public void updateTokens(
             String accessToken,
             Instant accessExpiresAt,
             String refreshToken,
@@ -135,19 +129,7 @@ public final class AdminSession {
     }
 
     public void touch(Instant now) {
-        lastSeenAt.set(now.toEpochMilli());
-    }
-
-    public AtomicReference<CompletableFuture<Void>> refreshInFlight() {
-        return refreshInFlight;
-    }
-
-    public void setFlash(FlashMessage message) {
-        flash.set(message);
-    }
-
-    public FlashMessage consumeFlash() {
-        return flash.getAndSet(null);
+        lastSeenAt = now;
     }
 
     @Override

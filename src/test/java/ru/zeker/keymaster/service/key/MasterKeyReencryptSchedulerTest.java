@@ -5,6 +5,7 @@ import io.smallrye.mutiny.Uni;
 import io.vertx.core.Vertx;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.config.KeysConfig;
 import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
 import ru.zeker.keymaster.service.metrics.SigningKeyMetrics;
@@ -24,6 +25,7 @@ import static org.mockito.Mockito.when;
 class MasterKeyReencryptSchedulerTest {
 
     private final SigningKeyService keys = mock(SigningKeyService.class);
+    private final AdminSessionStore sessions = mock(AdminSessionStore.class);
     private final KeysConfig config = mock(KeysConfig.class);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final SigningKeyMetrics metrics = new SigningKeyMetrics(registry);
@@ -41,6 +43,7 @@ class MasterKeyReencryptSchedulerTest {
         assertNull(scheduler().scheduledTick().await().indefinitely());
 
         verify(keys, never()).reencryptStaleKeys();
+        verify(sessions, never()).reencryptStaleSessions();
     }
 
     @Test
@@ -58,19 +61,23 @@ class MasterKeyReencryptSchedulerTest {
             detachLogs(logs);
         }
 
+        verify(sessions, never()).reencryptStaleSessions();
         assertEquals(1.0, registry.get("keymaster.master_key.reencrypt_tick_failures")
                 .counter().count());
     }
 
     @Test
-    void reportsProgressAndPendingRows() {
+    void reportsProgressAndPendingRowsForKeysAndAdminSessions() {
         when(config.masterKeyReencryptSchedulerEnabled()).thenReturn(true);
         when(keys.reencryptStaleKeys())
                 .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(2, 0, 0)));
+        when(sessions.reencryptStaleSessions())
+                .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(1, 0, 0)));
 
         scheduler().scheduledTick().await().indefinitely();
 
-        assertEquals(2.0, registry.get("keymaster.master_key.reencrypted").counter().count());
+        verify(sessions).reencryptStaleSessions();
+        assertEquals(3.0, registry.get("keymaster.master_key.reencrypted").counter().count());
         assertEquals(0.0, registry.get("keymaster.master_key.reencrypt_pending").gauge().value());
         assertEquals(0.0, registry.find("keymaster.master_key.reencrypt_failures")
                 .counter() == null ? 0.0
@@ -78,26 +85,28 @@ class MasterKeyReencryptSchedulerTest {
     }
 
     @Test
-    void reportsFailuresAndRemainingRows() {
+    void reportsFailuresAndRemainingRowsForKeysAndAdminSessions() {
         when(config.masterKeyReencryptSchedulerEnabled()).thenReturn(true);
         when(keys.reencryptStaleKeys())
                 .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(0, 1, 3)));
+        when(sessions.reencryptStaleSessions())
+                .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(1, 2, 4)));
 
         CapturingHandler logs = attachLogs();
         try {
             scheduler().tick().await().indefinitely();
-            assertTrue(logs.text().contains("failed=1, remaining=3"),
+            assertTrue(logs.text().contains("failed=3, remaining=7"),
                     () -> "expected re-encryption warning, got: " + logs.text());
         } finally {
             detachLogs(logs);
         }
 
-        assertEquals(1.0, registry.get("keymaster.master_key.reencrypt_failures").counter().count());
-        assertEquals(3.0, registry.get("keymaster.master_key.reencrypt_pending").gauge().value());
+        assertEquals(3.0, registry.get("keymaster.master_key.reencrypt_failures").counter().count());
+        assertEquals(7.0, registry.get("keymaster.master_key.reencrypt_pending").gauge().value());
     }
 
     private MasterKeyReencryptScheduler scheduler() {
-        return new MasterKeyReencryptScheduler(keys, config, metrics, vertx);
+        return new MasterKeyReencryptScheduler(keys, sessions, config, metrics, vertx);
     }
 
     private static CapturingHandler attachLogs() {

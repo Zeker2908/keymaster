@@ -2,7 +2,7 @@ package ru.zeker.keymaster.admin;
 
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.admin.session.AdminSession;
-import ru.zeker.keymaster.admin.session.AdminSessionLimitException;
+import ru.zeker.keymaster.admin.session.AdminSessionSecrets;
 import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.config.AdminUiConfig;
 
@@ -20,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -44,51 +43,20 @@ class AdminSessionStoreTest {
         assertNotEquals(raw, hash);
         assertNull(store.hashSessionId("short"));
         assertNull(store.hashSessionId("invalid+/" + "a".repeat(37)));
-
-        AdminSession session = session(hash, NOW.plus(Duration.ofHours(1)));
-        store.register(session);
-        assertTrue(store.find(raw).isPresent());
         assertEquals(raw.length(), store.newToken().length());
     }
 
     @Test
-    void registrationEnforcesBoundAndRemovalWorks() {
-        MutableClock clock = new MutableClock(NOW);
-        AdminSessionStore store = store(clock, 2);
-        String firstRaw = store.newToken();
-        String secondRaw = store.newToken();
-        store.register(session(store.hashSessionId(firstRaw), NOW.plus(Duration.ofHours(1))));
-        store.register(session(store.hashSessionId(secondRaw), NOW.plus(Duration.ofHours(1))));
-        assertThrows(AdminSessionLimitException.class,
-                () -> store.register(session(store.hashSessionId(store.newToken()), NOW.plus(Duration.ofHours(1)))));
-
-        assertTrue(store.remove(firstRaw));
-        assertFalse(store.remove(firstRaw));
-        assertEquals(1, store.size());
-        store.register(session(store.hashSessionId(store.newToken()), NOW.plus(Duration.ofHours(1))));
-        assertEquals(2, store.size());
-    }
-
-    @Test
-    void expiredSessionsArePurgedAndFreeCapacity() {
-        MutableClock clock = new MutableClock(NOW);
-        AdminSessionStore store = store(clock, 1);
-        String expiredRaw = store.newToken();
-        AdminSession expired = session(store.hashSessionId(expiredRaw), NOW.plus(Duration.ofMinutes(5)));
-        store.register(expired);
-
-        clock.set(NOW.plus(Duration.ofMinutes(5)));
-        assertTrue(store.find(expiredRaw).orElseThrow().isExpired(clock.instant()));
-        store.register(session(store.hashSessionId(store.newToken()), clock.instant().plus(Duration.ofMinutes(5))));
-        assertTrue(store.find(expiredRaw).isEmpty());
-        assertEquals(1, store.size());
-    }
-
-    @Test
-    void sessionRefreshAndExpirySemantics() {
+    void sessionRefreshExpiryAndTouchSemantics() {
         AdminSession session = session("h".repeat(64), NOW.plus(Duration.ofHours(1)));
         assertTrue(session.needsAccessRefresh(NOW.plusSeconds(110), Duration.ofSeconds(30)));
         assertFalse(session.needsAccessRefresh(NOW.plusSeconds(10), Duration.ofSeconds(30)));
+        assertEquals(NOW, session.lastSeenAt());
+
+        session.touch(NOW.plusSeconds(45));
+        assertEquals(NOW.plusSeconds(45), session.lastSeenAt());
+        session.updateRoles(List.of("admin", "account"));
+        assertEquals(List.of("admin", "account"), session.roles());
 
         session.updateTokens(
                 "new-access",
@@ -105,10 +73,16 @@ class AdminSessionStoreTest {
         assertFalse(session.toString().contains("new-access"));
     }
 
+    @Test
+    void sessionSecretsNeverRenderInToString() {
+        AdminSessionSecrets secrets = new AdminSessionSecrets("access", "refresh", "csrf");
+        assertEquals("AdminSessionSecrets[redacted]", secrets.toString());
+    }
+
     private static AdminSessionStore store(MutableClock clock, int maxSessions) {
         AdminUiConfig config = mock(AdminUiConfig.class);
         when(config.maxSessions()).thenReturn(maxSessions);
-        return new AdminSessionStore(config, new SecureRandom(), clock);
+        return new AdminSessionStore(null, null, config, new SecureRandom(), clock);
     }
 
     private static AdminSession session(String hash, Instant expiresAt) {
@@ -125,6 +99,7 @@ class AdminSessionStoreTest {
                 expiresAt,
                 expiresAt,
                 "csrf-token",
+                now,
                 now
         );
     }

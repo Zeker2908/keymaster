@@ -55,7 +55,7 @@ public class SigningKeyMetrics {
                 .description("Seconds until the next signing key becomes active")
                 .register(registry);
         Gauge.builder(MASTER_KEY_REENCRYPT_PENDING_GAUGE, masterKeyReencryptPending, AtomicLong::get)
-                .description("Signing keys still encrypted with a non-active master key version")
+                .description("Signing keys and active admin sessions still encrypted with a non-active master key version")
                 .register(registry);
     }
 
@@ -107,7 +107,7 @@ public class SigningKeyMetrics {
     public void reencrypted(int count) {
         if (count > 0) {
             Counter.builder(MASTER_KEY_REENCRYPTED_COUNTER)
-                    .description("Signing keys re-encrypted under the active master key")
+                    .description("Signing keys and admin sessions re-encrypted under the active master key")
                     .register(registry)
                     .increment(count);
         }
@@ -116,7 +116,7 @@ public class SigningKeyMetrics {
     public void reencryptFailed(int count) {
         if (count > 0) {
             Counter.builder(MASTER_KEY_REENCRYPT_FAILURES_COUNTER)
-                    .description("Signing key re-encryption failures")
+                    .description("Signing key and admin session re-encryption failures")
                     .register(registry)
                     .increment(count);
         }

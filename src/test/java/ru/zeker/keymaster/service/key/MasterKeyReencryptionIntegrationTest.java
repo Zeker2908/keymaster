@@ -1,14 +1,20 @@
 package ru.zeker.keymaster.service.key;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.mutiny.sqlclient.Tuple;
+import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.SigningKeyIntegrationTestBase;
 import ru.zeker.keymaster.SigningKeyTestStore.StoredKey;
+import ru.zeker.keymaster.admin.session.AdminSession;
+import ru.zeker.keymaster.admin.session.AdminSessionCipher;
+import ru.zeker.keymaster.admin.session.AdminSessionSecrets;
+import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.domain.Algorithm;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
@@ -20,7 +26,9 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +52,9 @@ class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase
 
     @Inject
     KeyCipher cipher;
+
+    @Inject
+    AdminSessionStore sessions;
 
     @Test
     void newKeysAreEncryptedWithActiveMasterKeyVersion() throws Throwable {
@@ -109,6 +120,83 @@ class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase
         var cached = run(() -> cache.get(new SigningKeyMetadata(kid, Algorithm.RS256)));
         assertEquals(kid, cached.kid());
         assertEquals(Algorithm.RS256, cached.algorithm());
+    }
+
+    @Test
+    void reencryptsStaleAdminSessionSecretsWithActiveMasterKey() throws Throwable {
+        Response created = postUser(uniqueLogin(), List.of("admin"));
+        assertEquals(201, created.statusCode(), created::asString);
+        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
+        String rawSessionId = sessions.newToken();
+        String hash = sessions.hashSessionId(rawSessionId);
+        Instant now = Instant.now();
+        AdminSession session = new AdminSession(
+                hash,
+                userId,
+                "admin",
+                List.of("admin"),
+                "access-token-v1",
+                now.plusSeconds(300),
+                "refresh-token-v1",
+                now.plusSeconds(600),
+                now.plusSeconds(3600),
+                now.plusSeconds(600),
+                "csrf-token-v1",
+                now,
+                now
+        );
+        run(() -> sessions.register(session));
+
+        AdminSessionCipher oldCipher = new AdminSessionCipher(
+                new KeyCipher(MasterKeyRing.parse(RING_1), RANDOM),
+                new ObjectMapper());
+        AdminSessionCipher.EncryptedSecrets oldEncrypted = oldCipher.encrypt(
+                hash,
+                new AdminSessionSecrets("access-token-v1", "refresh-token-v1", "csrf-token-v1"));
+        pool.preparedQuery("""
+                        UPDATE keymaster.admin_session
+                        SET secret_ciphertext = $2,
+                            secret_nonce = $3,
+                            master_key_version = 1
+                        WHERE session_id_hash = $1
+                        """)
+                .execute(Tuple.of(
+                        hash,
+                        Buffer.buffer(oldEncrypted.ciphertext()),
+                        Buffer.buffer(oldEncrypted.nonce())))
+                .await().atMost(TIMEOUT);
+
+        MasterKeyReencryptionResult result = run(() -> sessions.reencryptStaleSessions());
+
+        assertEquals(1, result.reencrypted());
+        assertEquals(0, result.failed());
+        assertEquals(0L, result.remaining());
+
+        var rows = pool.preparedQuery("""
+                        SELECT master_key_version, secret_ciphertext, secret_nonce
+                        FROM keymaster.admin_session
+                        WHERE session_id_hash = $1
+                        """)
+                .execute(Tuple.of(hash))
+                .await().atMost(TIMEOUT);
+        var row = rows.iterator().next();
+        assertEquals(2, row.getInteger("master_key_version"));
+        assertNotEquals(
+                Base64.getEncoder().encodeToString(oldEncrypted.ciphertext()),
+                Base64.getEncoder().encodeToString(row.getBuffer("secret_ciphertext").getBytes()));
+        assertNotEquals(
+                Base64.getEncoder().encodeToString(oldEncrypted.nonce()),
+                Base64.getEncoder().encodeToString(row.getBuffer("secret_nonce").getBytes()));
+
+        AdminSession stored = run(() -> sessions.find(rawSessionId)).orElseThrow();
+        assertEquals("access-token-v1", stored.accessToken());
+        assertEquals("refresh-token-v1", stored.refreshToken());
+        assertEquals("csrf-token-v1", stored.csrfToken());
+
+        MasterKeyReencryptionResult second = run(() -> sessions.reencryptStaleSessions());
+        assertEquals(0, second.reencrypted());
+        assertEquals(0, second.failed());
+        assertEquals(0L, second.remaining());
     }
 
     @Test

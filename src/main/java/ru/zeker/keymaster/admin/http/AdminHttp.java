@@ -15,6 +15,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import ru.zeker.keymaster.admin.service.AdminRequestContext;
 import ru.zeker.keymaster.admin.session.AdminAuthenticationException;
 import ru.zeker.keymaster.admin.session.AdminSession;
+import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.admin.view.AdminError;
 import ru.zeker.keymaster.admin.view.FlashMessage;
 import ru.zeker.keymaster.config.AdminUiConfig;
@@ -42,29 +43,46 @@ public class AdminHttp {
 
     private final Engine engine;
     private final ObjectMapper objectMapper;
+    private final AdminSessionStore sessions;
     private final AdminUiConfig config;
     private final String appVersion;
 
     public AdminHttp(
             Engine engine,
             ObjectMapper objectMapper,
+            AdminSessionStore sessions,
             AdminUiConfig config,
             @ConfigProperty(name = "quarkus.application.version")
             String appVersion
     ) {
         this.engine = engine;
         this.objectMapper = objectMapper;
+        this.sessions = sessions;
         this.config = config;
         this.appVersion = appVersion;
     }
 
     public Uni<Void> renderPage(RoutingContext ctx, String template, Map<String, Object> data) {
         AdminSession session = session(ctx);
-        FlashMessage flash = session == null ? null : session.consumeFlash();
+        if (session == null) {
+            putFlash(data, null);
+            return render(ctx, template, enrich(ctx, data));
+        }
+        return sessions.consumeFlash(session.sessionIdHash())
+                .onFailure().recoverWithItem(failure -> {
+                    log.warn("Admin UI flash message could not be consumed");
+                    return Optional.<FlashMessage>empty();
+                })
+                .flatMap(flash -> {
+                    putFlash(data, flash.orElse(null));
+                    return render(ctx, template, enrich(ctx, data));
+                });
+    }
+
+    private static void putFlash(Map<String, Object> data, FlashMessage flash) {
         data.put("hasFlash", flash != null);
         data.put("flashType", flash == null ? "" : flash.type());
         data.put("flashMessage", flash == null ? "" : flash.message());
-        return render(ctx, template, enrich(ctx, data));
     }
 
     public Uni<Void> renderFragment(RoutingContext ctx, String template, Map<String, Object> data) {
@@ -142,17 +160,23 @@ public class AdminHttp {
 
     public Uni<Void> mutationSuccess(RoutingContext ctx, String message, String fallback) {
         AdminSession session = session(ctx);
-        if (session != null) {
-            session.setFlash(FlashMessage.success(message));
-        }
-        if (isHtmx(ctx)) {
-            ctx.response().setStatusCode(200);
-            ctx.response().putHeader("HX-Refresh", "true");
-            ctx.response().end();
-        } else {
-            redirect(ctx, refererPath(ctx, fallback), 303);
-        }
-        return Uni.createFrom().voidItem();
+        Uni<Boolean> saveFlash = session == null
+                ? Uni.createFrom().item(false)
+                : sessions.setFlash(session.sessionIdHash(), FlashMessage.success(message))
+                        .onFailure().recoverWithItem(failure -> {
+                            log.warn("Admin UI flash message could not be stored");
+                            return false;
+                        });
+        return saveFlash.chain(ignored -> {
+            if (isHtmx(ctx)) {
+                ctx.response().setStatusCode(200);
+                ctx.response().putHeader("HX-Refresh", "true");
+                ctx.response().end();
+            } else {
+                redirect(ctx, refererPath(ctx, fallback), 303);
+            }
+            return Uni.createFrom().voidItem();
+        });
     }
 
     public Uni<Void> mutationFailure(RoutingContext ctx, Throwable failure, String fallback) {
@@ -167,9 +191,15 @@ public class AdminHttp {
         }
         AdminSession session = session(ctx);
         if (session != null) {
-            session.setFlash(FlashMessage.error(error.message()));
-            redirect(ctx, refererPath(ctx, fallback), 303);
-            return Uni.createFrom().voidItem();
+            return sessions.setFlash(session.sessionIdHash(), FlashMessage.error(error.message()))
+                    .onFailure().recoverWithItem(storeFailure -> {
+                        log.warn("Admin UI flash message could not be stored");
+                        return false;
+                    })
+                    .chain(ignored -> {
+                        redirect(ctx, refererPath(ctx, fallback), 303);
+                        return Uni.createFrom().voidItem();
+                    });
         }
         return renderError(ctx, error.status(), error.message());
     }

@@ -128,56 +128,70 @@ public class AdminSessionService {
                 now.plus(refreshConfig.absoluteTtl()),
                 expiresAt,
                 csrfToken,
+                now,
                 now
         );
 
-        try {
-            store.register(session);
-        } catch (AdminSessionLimitException e) {
-            log.warn("Admin UI session limit reached: maxSessions={}", config.maxSessions());
-            return quietLogout(response.refreshToken())
-                    .chain(() -> Uni.createFrom().failure(
-                            new KeyMasterException(ErrorCode.SERVICE_OVERLOADED)));
-        }
-        log.info("Admin UI session created: userId={}", subject.userId());
-        return Uni.createFrom().item(new CreatedSession(rawSessionId, session));
+        return store.register(session)
+                .chain(registration -> revokeExpiredQuietly(registration.expired())
+                        .invoke(() -> log.info("Admin UI session created: userId={}", subject.userId()))
+                        .replaceWith(new CreatedSession(rawSessionId, registration.session())))
+                .onFailure().recoverWithUni(failure -> {
+                    if (failure instanceof AdminSessionLimitException) {
+                        log.warn("Admin UI session limit reached: maxSessions={}", config.maxSessions());
+                        return quietLogout(response.refreshToken())
+                                .chain(() -> Uni.createFrom().failure(
+                                        new KeyMasterException(ErrorCode.SERVICE_OVERLOADED)));
+                    }
+                    return quietLogout(response.refreshToken())
+                            .chain(() -> Uni.createFrom().failure(failure));
+                });
     }
 
     public Uni<AdminRequestContext> authenticate(String rawSessionId, String requestId, String clientIp) {
-        Optional<AdminSession> found = store.find(rawSessionId);
-        if (found.isEmpty()) {
-            return Uni.createFrom().failure(new AdminAuthenticationException("Authentication required"));
-        }
-
-        AdminSession session = found.get();
-        Instant now = clock.instant();
-        if (session.isExpired(now)) {
-            store.remove(session);
-            return quietLogout(session.refreshToken())
-                    .chain(() -> Uni.createFrom().failure(
-                            new AdminAuthenticationException("Session expired")));
-        }
-
-        return principals.getSubjectById(session.userId())
-                .chain(subject -> {
-                    if (subject == null || !subject.roles().contains(Role.ADMIN_ROLE)) {
-                        log.warn("Admin UI authentication denied: principal is inactive or not admin, userId={}",
-                                session.userId());
-                        store.remove(session);
-                        return quietLogout(session.refreshToken())
-                                .chain(() -> Uni.createFrom().failure(
-                                        new AdminAuthenticationException("Authentication required")));
+        return store.find(rawSessionId)
+                .chain(found -> {
+                    if (found.isEmpty()) {
+                        return Uni.createFrom().failure(
+                                new AdminAuthenticationException("Authentication required"));
                     }
 
-                    session.updateRoles(subject.roles());
-                    session.touch(clock.instant());
+                    AdminSession session = found.get();
+                    Instant now = clock.instant();
+                    if (session.isExpired(now)) {
+                        return removeSessionAndFail(session, "Session expired");
+                    }
 
-                    return tokens.ensureFreshAccessToken(session)
-                            .replaceWith(new AdminRequestContext(
-                                    session,
-                                    new Actor(session.userId(), requestId, clientIp)))
-                            .onFailure().recoverWithUni(failure -> handleRefreshFailure(session, failure));
+                    return principals.getSubjectById(session.userId())
+                            .chain(subject -> {
+                                if (subject == null || !subject.roles().contains(Role.ADMIN_ROLE)) {
+                                    log.warn("Admin UI authentication denied: principal is inactive or not admin, userId={}",
+                                            session.userId());
+                                    return removeSessionAndFail(session, "Authentication required");
+                                }
+
+                                session.updateRoles(subject.roles());
+                                return store.touch(session, clock.instant())
+                                        .chain(() -> tokens.ensureFreshAccessToken(session))
+                                        .chain(updated -> {
+                                            if (updated.isExpired(clock.instant())) {
+                                                return removeSessionAndFail(updated, "Session expired");
+                                            }
+                                            return Uni.createFrom().item(new AdminRequestContext(
+                                                    updated,
+                                                    new Actor(updated.userId(), requestId, clientIp)));
+                                        })
+                                        .onFailure().recoverWithUni(failure ->
+                                                handleRefreshFailure(session, failure));
+                            });
                 });
+    }
+
+    private Uni<AdminRequestContext> removeSessionAndFail(AdminSession session, String message) {
+        return store.removeByHash(session.sessionIdHash())
+                .chain(removed -> quietLogout(latestRefreshToken(removed, session)))
+                .chain(() -> Uni.createFrom().failure(
+                        new AdminAuthenticationException(message)));
     }
 
     private Uni<AdminRequestContext> handleRefreshFailure(AdminSession session, Throwable failure) {
@@ -186,9 +200,9 @@ public class AdminSessionService {
                     || keyMaster.hasCode(ErrorCode.UNAUTHORIZED)
                     || keyMaster.hasCode(ErrorCode.FORBIDDEN)
                     || keyMaster.hasCode(ErrorCode.INVALID_CREDENTIALS)) {
-                store.remove(session);
                 log.info("Admin UI session invalidated after refresh failure: userId={}", session.userId());
-                return quietLogout(session.refreshToken())
+                return store.removeByHash(session.sessionIdHash())
+                        .chain(removed -> quietLogout(latestRefreshToken(removed, session)))
                         .chain(() -> Uni.createFrom().failure(
                                 new AdminAuthenticationException("Session expired")));
             }
@@ -201,10 +215,11 @@ public class AdminSessionService {
         return Uni.createFrom().failure(failure);
     }
 
-    public boolean isLocallyActive(String rawSessionId) {
+    public Uni<Boolean> isLocallyActive(String rawSessionId) {
         return store.find(rawSessionId)
-                .filter(session -> !session.isExpired(clock.instant()))
-                .isPresent();
+                .map(found -> found
+                        .filter(session -> !session.isExpired(clock.instant()))
+                        .isPresent());
     }
 
     public Uni<Void> logout(String rawSessionId) {
@@ -212,15 +227,15 @@ public class AdminSessionService {
             return Uni.createFrom().voidItem();
         }
 
-        Optional<AdminSession> found = store.find(rawSessionId);
-        if (found.isEmpty()) {
-            return Uni.createFrom().voidItem();
-        }
-
-        AdminSession session = found.get();
-        store.remove(session);
-        log.info("Admin UI logout: userId={}", session.userId());
-        return quietLogout(session.refreshToken());
+        return store.remove(rawSessionId)
+                .chain(found -> {
+                    if (found.isEmpty()) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    AdminSession session = found.get();
+                    log.info("Admin UI logout: userId={}", session.userId());
+                    return quietLogout(session.refreshToken());
+                });
     }
 
     public Uni<Void> logoutQuietly(String rawSessionId) {
@@ -236,18 +251,27 @@ public class AdminSessionService {
             return Uni.createFrom().voidItem();
         }
 
-        List<AdminSession> removed = store.purgeExpired(clock.instant());
-        if (removed.isEmpty()) {
-            return Uni.createFrom().voidItem();
-        }
+        Instant now = clock.instant();
+        return store.purgeExpired(now)
+                .chain(removed -> {
+                    if (removed.isEmpty()) {
+                        return Uni.createFrom().voidItem();
+                    }
+                    return revokeExpiredQuietly(removed)
+                            .invoke(() -> log.info("Purged {} expired admin UI session(s)", removed.size()));
+                });
+    }
 
+    private Uni<Void> revokeExpiredQuietly(List<AdminSession> sessions) {
         Uni<Void> chain = Uni.createFrom().voidItem();
-        for (AdminSession session : removed) {
+        for (AdminSession session : sessions) {
             chain = chain.chain(() -> quietLogout(session.refreshToken()));
         }
+        return chain;
+    }
 
-        int count = removed.size();
-        return chain.invoke(() -> log.info("Purged {} expired admin UI session(s)", count));
+    private static String latestRefreshToken(Optional<AdminSession> removed, AdminSession fallback) {
+        return removed.map(AdminSession::refreshToken).orElse(fallback.refreshToken());
     }
 
     private Uni<Void> quietLogout(String refreshToken) {

@@ -6,10 +6,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import lombok.extern.slf4j.Slf4j;
 import ru.zeker.keymaster.admin.http.AdminHttp;
 import ru.zeker.keymaster.admin.service.AdminSessionService;
-import ru.zeker.keymaster.admin.session.AdminAuthenticationException;
 import ru.zeker.keymaster.admin.view.AdminError;
 import ru.zeker.keymaster.dto.request.LoginRequest;
-import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Clock;
@@ -33,27 +31,38 @@ public class AdminAuthResource {
 
     public void root(RoutingContext ctx) {
         String raw = http.sessionCookie(ctx);
-        if (raw != null && sessions.isLocallyActive(raw)) {
-            http.redirect(ctx, "/admin", 302);
-        } else {
+        if (raw == null) {
             http.redirect(ctx, "/login", 302);
+            return;
         }
+        http.execute(ctx, sessions.isLocallyActive(raw)
+                .flatMap(active -> {
+                    http.redirect(ctx, active ? "/admin" : "/login", 302);
+                    return Uni.createFrom().voidItem();
+                }));
     }
 
     public void loginPage(RoutingContext ctx) {
         String raw = http.sessionCookie(ctx);
-        if (raw != null && sessions.isLocallyActive(raw)) {
-            http.redirect(ctx, "/admin", 302);
+        boolean passwordChanged = "1".equals(ctx.request().getParam("passwordChanged"));
+        if (raw == null) {
+            http.execute(ctx, renderLogin(ctx, 200, null, null, passwordChanged));
             return;
         }
-        boolean passwordChanged = "1".equals(ctx.request().getParam("passwordChanged"));
-        renderLogin(ctx, 200, null, null, passwordChanged);
+        http.execute(ctx, sessions.isLocallyActive(raw)
+                .flatMap(active -> {
+                    if (active) {
+                        http.redirect(ctx, "/admin", 302);
+                        return Uni.createFrom().voidItem();
+                    }
+                    return renderLogin(ctx, 200, null, null, passwordChanged);
+                }));
     }
 
     public void loginSubmit(RoutingContext ctx) {
         if (!http.validateSameOrigin(ctx)) {
             log.warn("Admin UI login rejected: invalid origin");
-            renderLogin(ctx, 403, "Invalid request origin", null);
+            http.execute(ctx, renderLogin(ctx, 403, "Invalid request origin", null, false));
             return;
         }
 
@@ -63,13 +72,13 @@ public class AdminAuthResource {
             if (password != null && !password.isEmpty()) {
                 Secrets.wipe(password.toCharArray());
             }
-            renderLogin(ctx, 400, "Enter your login and password", login);
+            http.execute(ctx, renderLogin(ctx, 400, "Enter your login and password", login, false));
             return;
         }
 
         if (login.length() > 128 || password.length() > 256) {
             Secrets.wipe(password.toCharArray());
-            renderLogin(ctx, 400, "Invalid login or password", null);
+            http.execute(ctx, renderLogin(ctx, 400, "Invalid login or password", null, false));
             return;
         }
 
@@ -108,14 +117,16 @@ public class AdminAuthResource {
         if (error.retryAfterSeconds() != null) {
             ctx.response().putHeader("Retry-After", Long.toString(error.retryAfterSeconds()));
         }
-        renderLogin(ctx, status, message, login);
+        http.execute(ctx, renderLogin(ctx, status, message, login, false));
     }
 
-    private void renderLogin(RoutingContext ctx, int status, String error, String login) {
-        renderLogin(ctx, status, error, login, false);
-    }
-
-    private void renderLogin(RoutingContext ctx, int status, String error, String login, boolean passwordChanged) {
+    private Uni<Void> renderLogin(
+            RoutingContext ctx,
+            int status,
+            String error,
+            String login,
+            boolean passwordChanged
+    ) {
         ctx.response().setStatusCode(status);
         Map<String, Object> data = new HashMap<>();
         data.put("pageTitle", "Sign in");
@@ -123,7 +134,7 @@ public class AdminAuthResource {
         data.put("error", error == null ? "" : error);
         data.put("passwordChanged", passwordChanged);
         data.put("login", login == null ? "" : login);
-        http.execute(ctx, http.renderPage(ctx, "admin/login", data));
+        return http.renderPage(ctx, "admin/login", data);
     }
 
     public void logout(RoutingContext ctx) {

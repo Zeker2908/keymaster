@@ -1,10 +1,9 @@
 package ru.zeker.keymaster.admin.service;
 
 import io.smallrye.mutiny.Uni;
-import io.vertx.core.Context;
-import io.vertx.core.Vertx;
 import jakarta.enterprise.context.ApplicationScoped;
 import ru.zeker.keymaster.admin.session.AdminSession;
+import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.config.AdminUiConfig;
 import ru.zeker.keymaster.config.RefreshConfig;
 import ru.zeker.keymaster.dto.response.TokensResponse;
@@ -14,110 +13,64 @@ import ru.zeker.keymaster.service.AuthService;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
 
 @ApplicationScoped
 public class AdminTokenService {
 
     private final AuthService auth;
+    private final AdminSessionStore store;
     private final RefreshConfig refreshConfig;
     private final AdminUiConfig config;
     private final Clock clock;
 
     public AdminTokenService(
             AuthService auth,
+            AdminSessionStore store,
             RefreshConfig refreshConfig,
             AdminUiConfig config,
             Clock clock
     ) {
         this.auth = auth;
+        this.store = store;
         this.refreshConfig = refreshConfig;
         this.config = config;
         this.clock = clock;
     }
 
-    public Uni<String> ensureFreshAccessToken(AdminSession session) {
+    public Uni<AdminSession> ensureFreshAccessToken(AdminSession session) {
         Instant now = clock.instant();
         if (!session.needsAccessRefresh(now, config.accessRefreshLeeway())) {
-            return Uni.createFrom().item(session.accessToken());
+            return Uni.createFrom().item(session);
         }
 
-        Context callerContext = Vertx.currentContext();
-        while (true) {
-            CompletableFuture<Void> inFlight = session.refreshInFlight().get();
-            if (inFlight != null) {
-                return awaitRefresh(session, inFlight, callerContext);
-            }
-
-            now = clock.instant();
-            if (!session.needsAccessRefresh(now, config.accessRefreshLeeway())) {
-                return Uni.createFrom().item(session.accessToken());
-            }
-
-            CompletableFuture<Void> gate = new CompletableFuture<>();
-            if (!session.refreshInFlight().compareAndSet(null, gate)) {
-                continue;
-            }
-            return leadRefresh(session, gate);
-        }
-    }
-
-    private Uni<String> leadRefresh(AdminSession session, CompletableFuture<Void> gate) {
-        Uni<String> refresh;
-        try {
-            refresh = performRefresh(session);
-        } catch (RuntimeException e) {
-            session.refreshInFlight().compareAndSet(gate, null);
-            gate.completeExceptionally(e);
-            return Uni.createFrom().failure(e);
-        }
-
-        return refresh
-                .onItemOrFailure().transformToUni((token, failure) -> {
-                    if (failure != null) {
-                        session.refreshInFlight().compareAndSet(gate, null);
-                        gate.completeExceptionally(failure);
-                        return Uni.createFrom().failure(failure);
+        return store.withLockedSession(session.sessionIdHash(), locked -> {
+                    locked.updateRoles(session.roles());
+                    Instant lockedNow = clock.instant();
+                    if (locked.isExpired(lockedNow)
+                            || !locked.needsAccessRefresh(lockedNow, config.accessRefreshLeeway())) {
+                        return Uni.createFrom().item(RefreshOutcome.success(locked));
                     }
-                    gate.complete(null);
-                    session.refreshInFlight().compareAndSet(gate, null);
-                    return Uni.createFrom().item(token);
-                });
-    }
 
-    private Uni<String> awaitRefresh(AdminSession session, CompletableFuture<Void> gate, Context callerContext) {
-        return Uni.createFrom().emitter(emitter -> {
-            gate.whenComplete((ignored, failure) -> {
-                Runnable signal = () -> {
-                    if (failure != null) {
-                        emitter.fail(failure);
-                    } else {
-                        emitter.complete(session.accessToken());
+                    String oldRefreshToken = locked.refreshToken();
+                    if (oldRefreshToken == null || oldRefreshToken.isBlank()) {
+                        return Uni.createFrom().item(RefreshOutcome.failure(
+                                new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN)));
                     }
-                };
-                if (callerContext != null && Vertx.currentContext() != callerContext) {
-                    callerContext.runOnContext(ignoredVoid -> signal.run());
-                } else {
-                    signal.run();
-                }
-            });
-        });
+
+                    return auth.refresh(oldRefreshToken)
+                            .map(tokens -> {
+                                applyTokens(locked, tokens, clock.instant());
+                                return RefreshOutcome.success(locked);
+                            })
+                            .onFailure().recoverWithItem(failure ->
+                                    RefreshOutcome.failure(failure));
+                })
+                .chain(outcome -> outcome.failure() == null
+                        ? Uni.createFrom().item(outcome.session())
+                        : Uni.createFrom().failure(outcome.failure()));
     }
 
-    private Uni<String> performRefresh(AdminSession session) {
-        String oldRefreshToken = session.refreshToken();
-        if (oldRefreshToken == null || oldRefreshToken.isBlank()) {
-            return Uni.createFrom().failure(
-                    new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN));
-        }
-
-        return auth.refresh(oldRefreshToken)
-                .map(tokens -> applyTokens(session, tokens));
-    }
-
-    private String applyTokens(AdminSession session, TokensResponse tokens) {
-        Instant now = clock.instant();
+    private void applyTokens(AdminSession session, TokensResponse tokens, Instant now) {
         Instant accessExpiresAt = now.plusSeconds(tokens.expiresIn());
         Instant refreshExpiresAt = earliest(
                 now.plus(refreshConfig.ttl()),
@@ -131,7 +84,6 @@ public class AdminTokenService {
                 tokens.refreshToken(),
                 refreshExpiresAt
         );
-        return tokens.accessToken();
     }
 
     private static Instant earliest(Instant... instants) {
@@ -142,5 +94,15 @@ public class AdminTokenService {
             }
         }
         return min;
+    }
+
+    private record RefreshOutcome(AdminSession session, Throwable failure) {
+        static RefreshOutcome success(AdminSession session) {
+            return new RefreshOutcome(session, null);
+        }
+
+        static RefreshOutcome failure(Throwable failure) {
+            return new RefreshOutcome(null, failure);
+        }
     }
 }

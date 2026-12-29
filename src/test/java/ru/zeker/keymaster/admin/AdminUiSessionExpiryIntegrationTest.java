@@ -51,7 +51,7 @@ class AdminUiSessionExpiryIntegrationTest extends IntegrationTestBase {
         VertxContextSupport.subscribeAndAwait(
                 () -> signingKeys.ensureInitialKey(Algorithm.RS256, Instant.now())
                         .ifNoItem().after(TIMEOUT).fail());
-        sessionStore.clear();
+        awaitUni(() -> sessionStore.clear());
     }
 
     @Test
@@ -68,8 +68,8 @@ class AdminUiSessionExpiryIntegrationTest extends IntegrationTestBase {
         Matcher matcher = SESSION_COOKIE.matcher(login.getHeader("Set-Cookie"));
         assertTrue(matcher.find());
         String sessionId = matcher.group(1);
-        AdminSession session = sessionStore.find(sessionId).orElseThrow();
-        assertEquals(1, sessionStore.size());
+        AdminSession session = awaitUni(() -> sessionStore.find(sessionId)).orElseThrow();
+        assertEquals(1L, awaitUni(() -> sessionStore.count()));
 
         Thread.sleep(2500);
 
@@ -82,7 +82,7 @@ class AdminUiSessionExpiryIntegrationTest extends IntegrationTestBase {
         assertEquals("/login", after.getHeader("Location"));
         assertNotNull(after.getHeader("Set-Cookie"));
         assertTrue(after.getHeader("Set-Cookie").contains("Max-Age=0"));
-        assertTrue(sessionStore.find(sessionId).isEmpty());
+        assertTrue(awaitUni(() -> sessionStore.find(sessionId)).isEmpty());
 
         AtomicBoolean refreshed = new AtomicBoolean(false);
         VertxContextSupport.subscribeAndAwait(() ->

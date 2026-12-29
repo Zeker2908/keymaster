@@ -10,11 +10,19 @@ import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.IntegrationTestBase;
 import ru.zeker.keymaster.TestPasswords;
 import ru.zeker.keymaster.admin.session.AdminSession;
+import ru.zeker.keymaster.admin.session.AdminSessionCipher;
 import ru.zeker.keymaster.admin.session.AdminSessionStore;
+import ru.zeker.keymaster.admin.view.FlashMessage;
+import ru.zeker.keymaster.config.AdminUiConfig;
 import ru.zeker.keymaster.domain.Algorithm;
+import ru.zeker.keymaster.repository.AdminSessionRepository;
 import ru.zeker.keymaster.service.AuthService;
 import ru.zeker.keymaster.service.key.SigningKeyService;
+import ru.zeker.keymaster.util.Secrets;
 
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +58,21 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
     @Inject
     AuthService authService;
 
+    @Inject
+    AdminSessionRepository sessionRepository;
+
+    @Inject
+    AdminSessionCipher sessionCipher;
+
+    @Inject
+    AdminUiConfig adminUiConfig;
+
+    @Inject
+    SecureRandom secureRandom;
+
+    @Inject
+    Clock clock;
+
     @BeforeEach
     void ensureSigningKey() throws Throwable {
         VertxContextSupport.subscribeAndAwait(
@@ -57,7 +80,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                         .ifNoItem()
                         .after(TIMEOUT)
                         .fail());
-        sessionStore.clear();
+        awaitUni(() -> sessionStore.clear());
     }
 
     @Test
@@ -114,7 +137,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         UUID userId = UUID.fromString(created.jsonPath().getString("id"));
         try {
             String session = loginAndSession(login, VALID_PASSWORD);
-            String oldRefreshToken = sessionStore.find(session).orElseThrow().refreshToken();
+            String oldRefreshToken = awaitUni(() -> sessionStore.find(session)).orElseThrow().refreshToken();
             Response dashboard = getPage("/admin", session);
             dashboard.then().statusCode(200);
             assertFalse(dashboard.asString().contains("data-modal-auto-open"));
@@ -155,7 +178,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
             assertEquals("/login?passwordChanged=1", changed.getHeader("HX-Redirect"));
             assertNotNull(changed.getHeader("Set-Cookie"));
             assertTrue(changed.getHeader("Set-Cookie").contains("Max-Age=0"));
-            assertTrue(sessionStore.find(session).isEmpty());
+            assertTrue(awaitUni(() -> sessionStore.find(session)).isEmpty());
             assertEquals(1L, count("""
                     SELECT count(*) AS c
                     FROM keymaster.audit_log
@@ -273,7 +296,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         response.then().statusCode(403);
         assertEquals(null, response.getHeader("Set-Cookie"));
         assertTrue(response.asString().contains("Administrator role is required"));
-        assertEquals(0, sessionStore.size());
+        assertEquals(0L, awaitUni(() -> sessionStore.count()));
     }
 
     @Test
@@ -313,7 +336,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
     @Test
     void logoutRevokesSessionAndRefreshToken() throws Throwable {
         String sessionId = loginAndSession();
-        AdminSession session = sessionStore.find(sessionId).orElseThrow();
+        AdminSession session = awaitUni(() -> sessionStore.find(sessionId)).orElseThrow();
         String refreshToken = session.refreshToken();
         String csrf = csrfFrom(getPage("/admin", sessionId).asString());
 
@@ -331,7 +354,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         String cleared = logout.getHeader("Set-Cookie");
         assertNotNull(cleared);
         assertTrue(cleared.contains("Max-Age=0"));
-        assertTrue(sessionStore.find(sessionId).isEmpty());
+        assertTrue(awaitUni(() -> sessionStore.find(sessionId)).isEmpty());
 
         Response after = getPage("/admin", sessionId);
         after.then().statusCode(303);
@@ -351,7 +374,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
     @Test
     void refreshRevocationForcesReLogin() throws Throwable {
         String sessionId = loginAndSession();
-        AdminSession session = sessionStore.find(sessionId).orElseThrow();
+        AdminSession session = awaitUni(() -> sessionStore.find(sessionId)).orElseThrow();
         String refreshToken = session.refreshToken();
         VertxContextSupport.subscribeAndAwait(() ->
                 authService.logout(refreshToken)
@@ -362,7 +385,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         after.then().statusCode(303);
         assertEquals("/login", after.getHeader("Location"));
         assertTrue(after.getHeader("Set-Cookie").contains("Max-Age=0"));
-        assertTrue(sessionStore.find(sessionId).isEmpty());
+        assertTrue(awaitUni(() -> sessionStore.find(sessionId)).isEmpty());
     }
 
     @Test
@@ -374,7 +397,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                 .header("Origin", ORIGIN)
                 .when().post(ORIGIN + "/logout");
         withoutCsrf.then().statusCode(403);
-        assertTrue(sessionStore.find(sessionId).isPresent());
+        assertTrue(awaitUni(() -> sessionStore.find(sessionId)).isPresent());
 
         Response badOrigin = given()
                 .redirects().follow(false)
@@ -382,7 +405,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                 .header("Origin", "https://evil.example")
                 .when().post(ORIGIN + "/logout");
         badOrigin.then().statusCode(403);
-        assertTrue(sessionStore.find(sessionId).isPresent());
+        assertTrue(awaitUni(() -> sessionStore.find(sessionId)).isPresent());
     }
 
     @Test
@@ -470,7 +493,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
     void concurrentRequestsCoalesceTokenRefresh() throws Exception {
         String sessionId = loginAndSession();
         Thread.sleep(6500);
-        AdminSession before = sessionStore.find(sessionId).orElseThrow();
+        AdminSession before = awaitUni(() -> sessionStore.find(sessionId)).orElseThrow();
         String refreshBefore = before.refreshToken();
         long rowsBefore = count("""
                 SELECT count(*) AS c
@@ -497,7 +520,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
             executor.shutdownNow();
         }
 
-        AdminSession after = sessionStore.find(sessionId).orElseThrow();
+        AdminSession after = awaitUni(() -> sessionStore.find(sessionId)).orElseThrow();
         assertFalse(refreshBefore.equals(after.refreshToken()), "refresh token must rotate");
         long rowsAfter = count("""
                 SELECT count(*) AS c
@@ -993,6 +1016,44 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         assertEquals(before, count("SELECT count(*) AS c FROM keymaster.signing_key"));
     }
 
+    @Test
+    void sessionsAreSharedThroughDatabaseAndSecretsAreEncryptedAtRest() {
+        String sessionId = loginAndSession();
+        AdminSession stored = awaitUni(() -> sessionStore.find(sessionId)).orElseThrow();
+        String hash = Secrets.sha256Hex(sessionId);
+        assertEquals(stored.sessionIdHash(), hash);
+
+        var rows = pool.preparedQuery("""
+                        SELECT session_id_hash, secret_ciphertext, secret_nonce, master_key_version
+                        FROM keymaster.admin_session
+                        WHERE session_id_hash = $1
+                        """)
+                .execute(io.vertx.mutiny.sqlclient.Tuple.of(hash))
+                .await().atMost(TIMEOUT);
+        var row = rows.iterator().next();
+        assertEquals(hash, row.getString("session_id_hash"));
+        byte[] ciphertext = row.getBuffer("secret_ciphertext").getBytes();
+        byte[] nonce = row.getBuffer("secret_nonce").getBytes();
+        assertEquals(12, nonce.length);
+        assertTrue(row.getInteger("master_key_version") > 0);
+        assertFalse(containsBytes(ciphertext, stored.accessToken().getBytes(StandardCharsets.UTF_8)));
+        assertFalse(containsBytes(ciphertext, stored.refreshToken().getBytes(StandardCharsets.UTF_8)));
+        assertFalse(containsBytes(ciphertext, stored.csrfToken().getBytes(StandardCharsets.UTF_8)));
+
+        AdminSessionStore anotherInstance = new AdminSessionStore(
+                sessionRepository, sessionCipher, adminUiConfig, secureRandom, clock);
+        AdminSession fromOtherInstance = awaitUni(() -> anotherInstance.find(sessionId)).orElseThrow();
+        assertEquals(stored.accessToken(), fromOtherInstance.accessToken());
+        assertEquals(stored.refreshToken(), fromOtherInstance.refreshToken());
+        assertEquals(stored.csrfToken(), fromOtherInstance.csrfToken());
+
+        assertTrue(awaitUni(() -> anotherInstance.setFlash(
+                hash, FlashMessage.success("Shared through database"))));
+        Response page = getPage("/admin", sessionId);
+        page.then().statusCode(200);
+        assertTrue(page.asString().contains("Shared through database"));
+    }
+
     private Response postLogin(String login, String password) {
         return given()
                 .redirects().follow(false)
@@ -1075,6 +1136,22 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         pool.preparedQuery("DELETE FROM keymaster.principal WHERE id = $1")
                 .execute(io.vertx.mutiny.sqlclient.Tuple.of(id))
                 .await().atMost(TIMEOUT);
+    }
+
+    private static boolean containsBytes(byte[] haystack, byte[] needle) {
+        if (needle.length == 0 || haystack.length < needle.length) {
+            return false;
+        }
+        outer:
+        for (int i = 0; i <= haystack.length - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     private static String extractDisplayedSecret(String html) {
