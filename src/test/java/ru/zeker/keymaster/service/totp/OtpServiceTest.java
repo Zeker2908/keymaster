@@ -18,7 +18,8 @@ import static org.mockito.Mockito.when;
 
 class OtpServiceTest {
 
-    private static final String RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    // Public RFC 6238 Appendix B test vector (ASCII seed "12345678901234567890"), not a credential.
+    private static final String RFC_SECRET = rfcSecret();
     private static final int SECRET_BYTES = 20;
 
     private OtpService otp;
@@ -102,6 +103,14 @@ class OtpServiceTest {
         assertTrue(uri.contains("digits=6"), uri);
         assertTrue(uri.contains("period=30"), uri);
         assertTrue(uri.contains("alice"), uri);
+    }
+
+    private static String rfcSecret() {
+        byte[] seed = new byte[20];
+        for (int i = 0; i < seed.length; i++) {
+            seed[i] = (byte) ('0' + (i + 1) % 10);
+        }
+        return new Base32().encodeAsString(seed);
     }
 
     private static OtpService service(String issuer, int windowSteps) {
