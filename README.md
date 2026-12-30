@@ -36,7 +36,7 @@ JWT-токены · JWKS · RBAC-правила · API-клиенты · рот�
 
 ### Не цели
 
-Без отдельного [ADR](docs/adr/) не добавляем: полную OIDC-совместимость, соцлогин, мультитенантность, MFA (TOTP запланирован как опция — [ADR-002](docs/adr/002-totp.md)). Один экземпляр — это один «мир»: общая база пользователей, ролей и ключей и один `aud`; правила разбиты по полю `service`, поэтому один `keymaster` может обслуживать несколько `gatekeeper`-sidecar'ов (по одному на микросервис).
+Без отдельного [ADR](docs/adr/) не добавляем: полную OIDC-совместимость, соцлогин, мультитенантность, MFA (реализован только опциональный TOTP — [ADR-002](docs/adr/002-totp.md)). Один экземпляр — это один «мир»: общая база пользователей, ролей и ключей и один `aud`; правила разбиты по полю `service`, поэтому один `keymaster` может обслуживать несколько `gatekeeper`-sidecar'ов (по одному на микросервис).
 
 ## Возможности
 
@@ -197,6 +197,7 @@ java -jar target/quarkus-app/quarkus-run.jar
 - **HTTPS:** cookie имеет флаг `Secure`. Listener отдаёт HTTP на loopback, поэтому для доступа из браузера публикуйте его через TLS reverse proxy: прокси должен сохранять `Host` и передавать `X-Forwarded-Proto: https` (Origin/Referer проверяются по `Host` и этой схеме).
 - **Разделы:** Dashboard, Users, API Clients, Roles & Delegations, Access Rules, Signing Keys, Audit Log. Все изменения идут через существующие сервисы KeyMaster, а действия администратора пишутся в append-only аудит.
 - **Смена пароля:** доступна из меню пользователя; после смены пароля все сессии отзываются и требуется повторный вход.
+- **Безопасность (TOTP):** в разделе `/admin/security` администратор может самостоятельно включить TOTP (пароль → QR-код и секрет → подтверждение кодом), сохранить показанные один раз коды восстановления и отключить второй фактор по паролю и TOTP/коду восстановления. Включение и отключение отзывают сессии и требуют повторного входа.
 
 ## Docker и Docker Compose
 
@@ -280,8 +281,10 @@ docker pull zeker2908/keymaster:latest
 
 | Метод и путь | Назначение |
 |---|---|
-| `POST /v1/auth/login` | Логин, выдача access и refresh-токенов |
-| `POST /v1/auth/web/login` | Логин для web: access в теле, refresh в `HttpOnly` cookie |
+| `POST /v1/auth/login` | Логин, выдача access и refresh-токенов; при включённом TOTP — `202` с challenge |
+| `POST /v1/auth/web/login` | Логин для web: access в теле, refresh в `HttpOnly` cookie; при TOTP — `202` с challenge |
+| `POST /v1/auth/login/totp` | Второй шаг входа: проверка TOTP или кода восстановления по challenge |
+| `POST /v1/auth/web/login/totp` | Второй шаг входа для web: access в теле, refresh в cookie |
 | `POST /v1/auth/token` | Client credentials для API-клиентов (HTTP Basic) |
 | `POST /v1/auth/refresh` | Ротация refresh-токена |
 | `POST /v1/auth/web/refresh` | Ротация refresh-токена из cookie |
@@ -290,6 +293,10 @@ docker pull zeker2908/keymaster:latest
 | `POST /v1/auth/logout/all` | Выход из всех сессий по refresh-токену |
 | `POST /v1/auth/web/logout/all` | Выход из всех сессий для web |
 | `POST /v1/auth/password` | Смена собственного пароля; требует заголовки гейтвея и роль `account`, отзывает все сессии |
+| `POST /v1/auth/totp/setup` | Начать настройку TOTP: проверить пароль, получить секрет и `otpauth://`-ссылку |
+| `POST /v1/auth/totp/confirm` | Подтвердить первый код, включить TOTP и получить коды восстановления |
+| `POST /v1/auth/totp/disable` | Отключить собственный TOTP по паролю и TOTP/коду восстановления |
+| `POST /v1/auth/totp/recovery-codes/regenerate` | Перегенерировать коды восстановления по паролю и TOTP/коду восстановления |
 
 Списки принципалов, правил роли и публичных правил возвращают страницу `PageResponse`:
 `{"content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3}`.
@@ -303,6 +310,7 @@ docker pull zeker2908/keymaster:latest
 | `GET /v1/admin/principals?page=0&size=20` | Страница всех принципалов (пользователи и API-клиенты) |
 | `GET /v1/admin/principals/{id}` | Получить принципала и его роли |
 | `PUT /v1/admin/users/{id}/password` | Сбросить пароль пользователя (админ или регистратор в пределах делегированных ролей) |
+| `DELETE /v1/admin/users/{id}/totp` | Сбросить TOTP и коды восстановления пользователя, отозвать его сессии |
 | `PUT /v1/admin/principals/{id}/roles/{role}` | Назначить роль (идемпотентно) |
 | `DELETE /v1/admin/principals/{id}/roles/{role}` | Снять роль (защита последнего админа) |
 | `POST /v1/admin/principals/{id}/disable` | Заблокировать принципала и отозвать сессии |
@@ -559,7 +567,7 @@ docker compose up -d keymaster
 | № | Решение |
 |---|---|
 | [ADR-001](docs/adr/001-stack-and-trust-boundary.md) | Стек (Quarkus 3.40 LTS, Java 25, реактивный, Flyway через JDBC) и граница доверия |
-| [ADR-002](docs/adr/002-totp.md) | TOTP как опциональный второй фактор (черновик, после этапа 10) |
+| [ADR-002](docs/adr/002-totp.md) | TOTP как опциональный второй фактор: challenge в БД, recovery-коды, шифрование секрета мастер-ключом |
 | [ADR-003](docs/adr/003-login-identifier.md) | Идентификатор входа: username без почты, проектный логин `[a-z0-9._-]{3,64}`, `sub` равен UUID принципала |
 | [ADR-004](docs/adr/004-registration.md) | Регистрация только через админ-API; инвайт-коды позже |
 | [ADR-005](docs/adr/005-password-hashing.md) | Хэширование паролей: Argon2id, параметры, ограниченный пул, политика и нормализация |
@@ -590,7 +598,6 @@ docker compose up -d keymaster
 ### Открытые вопросы
 
 - Denylist частых паролей отложен: предполагается статический файл в `HashSet`, без БД.
-- TOTP (второй фактор) — опционально, после основного объёма работ; см. [ADR-002](docs/adr/002-totp.md).
 - Троттлинг in-memory: при распределённом развёртывании потребуется общее хранилище (например, Redis).
 
 ## Структура проекта

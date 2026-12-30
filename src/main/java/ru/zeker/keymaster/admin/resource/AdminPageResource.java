@@ -5,24 +5,26 @@ import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import ru.zeker.keymaster.admin.http.AdminHttp;
 import ru.zeker.keymaster.admin.service.AdminQueryService;
-import ru.zeker.keymaster.admin.view.AuditLogView;
+import ru.zeker.keymaster.admin.service.AdminRequestContext;
+import ru.zeker.keymaster.admin.service.TotpQrCodeService;
 import ru.zeker.keymaster.admin.view.DelegationGroupView;
 import ru.zeker.keymaster.admin.view.DelegationView;
-import ru.zeker.keymaster.admin.view.RoleRuleView;
 import ru.zeker.keymaster.admin.view.RoleView;
 import ru.zeker.keymaster.admin.view.RuleReminderView;
 import ru.zeker.keymaster.config.SigningConfig;
-import ru.zeker.keymaster.domain.Algorithm;
 import ru.zeker.keymaster.domain.AuditAction;
 import ru.zeker.keymaster.domain.PrincipalKind;
+import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.dto.response.PageResponse;
 import ru.zeker.keymaster.dto.response.PrincipalResponse;
 import ru.zeker.keymaster.dto.response.RoleResponse;
 import ru.zeker.keymaster.dto.response.SigningKeyResponse;
+import ru.zeker.keymaster.dto.response.TotpSetupResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.key.SigningKeyService;
+import ru.zeker.keymaster.service.totp.TotpService;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,6 +45,8 @@ public class AdminPageResource {
     private final PrincipalService principals;
     private final SigningKeyService signingKeys;
     private final SigningConfig signingConfig;
+    private final TotpService totp;
+    private final TotpQrCodeService qrCodes;
     private final AdminHttp http;
 
     public AdminPageResource(
@@ -50,12 +54,16 @@ public class AdminPageResource {
             PrincipalService principals,
             SigningKeyService signingKeys,
             SigningConfig signingConfig,
+            TotpService totp,
+            TotpQrCodeService qrCodes,
             AdminHttp http
     ) {
         this.queries = queries;
         this.principals = principals;
         this.signingKeys = signingKeys;
         this.signingConfig = signingConfig;
+        this.totp = totp;
+        this.qrCodes = qrCodes;
         this.http = http;
     }
 
@@ -154,23 +162,61 @@ public class AdminPageResource {
                     List<RuleReminderView> ruleReminders = reminders.stream()
                             .filter(reminder -> principalRoleNames.contains(reminder.role()))
                             .toList();
-                    Map<String, Object> data = base(
-                            user ? "users" : "clients",
-                            null,
-                            null
-                    );
-                    data.put("principal", principal);
-                    data.put("isUser", user);
-                    data.put("kind", user ? "users" : "clients");
-                    data.put("availableRoles", availableRoles);
-                    data.put("ruleReminders", ruleReminders);
-                    data.put("backUrl", user ? "/admin/users" : "/admin/clients");
-                    return http.renderPage(ctx, "admin/principal-detail", data);
+                    Uni<Boolean> totpEnabled = user
+                            ? totp.isEnabled(id)
+                            : Uni.createFrom().item(false);
+                    return totpEnabled.flatMap(enabled -> {
+                        Map<String, Object> data = base(
+                                user ? "users" : "clients",
+                                null,
+                                null
+                        );
+                        data.put("principal", principal);
+                        data.put("isUser", user);
+                        data.put("kind", user ? "users" : "clients");
+                        data.put("availableRoles", availableRoles);
+                        data.put("ruleReminders", ruleReminders);
+                        data.put("totpEnabled", enabled);
+                        data.put("backUrl", user ? "/admin/users" : "/admin/clients");
+                        return http.renderPage(ctx, "admin/principal-detail", data);
+                    });
                 });
             });
         });
 
         http.execute(ctx, render);
+    }
+
+    public void securityPage(RoutingContext ctx) {
+        AdminRequestContext admin = http.adminContext(ctx);
+        if (admin == null) {
+            http.execute(ctx, http.handleAuthenticationFailure(ctx));
+            return;
+        }
+        Actor actor = admin.actor();
+        http.execute(ctx, totp.isEnabled(actor.userId())
+                .flatMap(enabled -> {
+                    if (enabled) {
+                        return renderSecurity(ctx, true, null);
+                    }
+                    return totp.pendingSetup(actor)
+                            .flatMap(pending -> renderSecurity(ctx, false, pending.orElse(null)));
+                }));
+    }
+
+    private Uni<Void> renderSecurity(
+            RoutingContext ctx,
+            boolean enabled,
+            TotpSetupResponse pending
+    ) {
+        Map<String, Object> data = base("security", "security.title", "security.subtitle");
+        data.put("totpEnabled", enabled);
+        data.put("totpPending", pending != null);
+        if (pending != null) {
+            data.put("totpSecret", pending.secret());
+            data.put("totpQrDataUri", qrCodes.svgDataUri(pending.otpauthUri()));
+        }
+        return http.renderPage(ctx, "admin/security", data);
     }
 
     public void rolesPage(RoutingContext ctx) {

@@ -52,11 +52,12 @@ class RuleAdminIntegrationTest extends IntegrationTestBase {
                 .header("ETag", matchesPattern("\"[0-9a-f]{32}\""))
                 .body("$", hasKey("public"))
                 .body("$", hasKey("rules"))
-                .body("public.size()", equalTo(11))
+                .body("public.size()", equalTo(13))
                 .body("rules.admin[0].method", equalTo("*"))
                 .body("rules.admin[0].path", equalTo(ADMIN_RULES))
                 .body("rules.account[0].method", equalTo("POST"))
-                .body("rules.account[0].path", equalTo("/api/keymaster/v1/auth/password"));
+                .body("rules.account[0].path", equalTo("/api/keymaster/v1/auth/password"))
+                .body("rules.account.path", hasItem("/api/keymaster/v1/auth/totp/setup"));
 
         Map<String, Object> document = response.jsonPath().getMap("$");
         assertEquals(List.of("public", "rules"), List.copyOf(document.keySet()));

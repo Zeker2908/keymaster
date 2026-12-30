@@ -44,6 +44,7 @@ import ru.zeker.keymaster.exception.dto.ErrorResponse;
 import ru.zeker.keymaster.service.ClientService;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.RoleService;
+import ru.zeker.keymaster.service.totp.TotpService;
 
 import java.util.UUID;
 
@@ -71,6 +72,7 @@ public class AdminResource {
     private final PrincipalService principals;
     private final ClientService clients;
     private final RoleService roles;
+    private final TotpService totp;
     private final RequestContext context;
 
     @GET
@@ -226,6 +228,28 @@ public class AdminResource {
     )
     public Uni<Response> enablePrincipal(@PathParam("id") UUID id) {
         return principals.enable(context.actor(), id)
+                .replaceWith(Response.noContent().build());
+    }
+
+    @DELETE
+    @Path("/users/{id}/totp")
+    @Operation(
+            summary = "Сбросить TOTP пользователя",
+            description = "Удаляет TOTP-секрет и коды восстановления пользователя, отзывает его refresh-сессии."
+    )
+    @APIResponse(responseCode = "204", description = "TOTP сброшен")
+    @APIResponse(
+            responseCode = "400",
+            description = "Некорректный UUID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    @APIResponse(
+            responseCode = "404",
+            description = "Пользователь не найден",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+    )
+    public Uni<Response> resetTotp(@PathParam("id") UUID id) {
+        return totp.adminReset(context.actor(), id)
                 .replaceWith(Response.noContent().build());
     }
 

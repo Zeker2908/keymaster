@@ -1,0 +1,129 @@
+{#include admin/base}
+{#title}{t.get('security.title')} · {t.get('app.title')}{/title}
+{#content}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{t.get('security.title')}</h1>
+    <p class="page-subtitle">{t.get('security.subtitle')}</p>
+  </div>
+</div>
+
+<div class="grid gap-5 lg:grid-cols-3 2xl:grid-cols-4">
+  <section class="card lg:col-span-2">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title"><i data-lucide="shield-check"></i><span>{t.get('security.totpTitle')}</span></h2>
+        <p class="card-subtitle">{t.get('security.totpSubtitle')}</p>
+      </div>
+      {#if totpEnabled}
+        <span class="badge badge-green">{t.get('principal.totpEnabled')}</span>
+      {#else}
+        <span class="badge badge-amber">{t.get('principal.totpDisabled')}</span>
+      {/if}
+    </div>
+    <div class="card-body space-y-5">
+      {#if totpEnabled}
+        <div class="info-box flex items-start gap-2.5">
+          <i data-lucide="shield-check" class="mt-0.5 shrink-0"></i>
+          <div class="space-y-1">
+            <p class="font-medium">{t.get('security.statusEnabled')}</p>
+            <p>{t.get('security.statusEnabledNote')}</p>
+          </div>
+        </div>
+      {#else}
+        {#if totpPending}
+          <div class="warn-box flex items-start gap-2.5">
+            <i data-lucide="alert-triangle" class="mt-0.5 shrink-0"></i>
+            <div class="space-y-1">
+              <p class="font-medium">{t.get('security.pendingTitle')}</p>
+              <p>{t.get('security.pendingDescription')}</p>
+            </div>
+          </div>
+
+          <div class="totp-setup-grid">
+            <div class="totp-qr-panel">
+              <img id="totp-qr" class="totp-qr" src="{totpQrDataUri}" alt="{t.get('security.qrAlt')}" width="220" height="220">
+              <p class="field-help text-center">{t.get('security.qrHelp')}</p>
+            </div>
+            <div class="space-y-4">
+              <div>
+                <p class="label">{t.get('security.secret')}</p>
+                <div class="secret-value">
+                  <code id="totp-secret">{totpSecret}</code>
+                  <button type="button" class="btn btn-secondary btn-sm shrink-0" data-copy="{totpSecret}">
+                    <i data-lucide="copy"></i><span>{t.get('secret.copy')}</span>
+                  </button>
+                </div>
+                <p class="field-help">{t.get('security.secretNote')}</p>
+              </div>
+            </div>
+          </div>
+
+          <form method="post" action="/admin/security/totp/confirm" class="space-y-4" autocomplete="off">
+            <input type="hidden" name="csrf" value="{csrfToken}">
+            <div class="field">
+              <label for="totp-confirm-code" class="label">{t.get('security.confirmCode')}</label>
+              <input id="totp-confirm-code" name="code" type="text" class="input mono" autocomplete="one-time-code" inputmode="text" autocapitalize="characters" spellcheck="false" required autofocus maxlength="64" placeholder="123456">
+              <p class="field-help">{t.get('security.confirmCodeHelp')}</p>
+            </div>
+            <button type="submit" class="btn btn-primary">
+              <i data-lucide="check"></i><span>{t.get('security.confirm')}</span>
+            </button>
+          </form>
+        {#else}
+          <div class="info-box flex items-start gap-2.5">
+            <i data-lucide="shield-off" class="mt-0.5 shrink-0"></i>
+            <div class="space-y-1">
+              <p class="font-medium">{t.get('security.statusDisabled')}</p>
+              <p>{t.get('security.statusDisabledNote')}</p>
+            </div>
+          </div>
+
+          <form method="post" action="/admin/security/totp/setup" class="space-y-4" autocomplete="off">
+            <input type="hidden" name="csrf" value="{csrfToken}">
+            <div class="field">
+              <label for="totp-setup-password" class="label">{t.get('password.current')}</label>
+              <input id="totp-setup-password" name="password" type="password" class="input" autocomplete="current-password" required maxlength="128">
+              <p class="field-help">{t.get('security.setupDescription')}</p>
+            </div>
+            <button type="submit" class="btn btn-primary">
+              <i data-lucide="shield-check"></i><span>{t.get('security.startSetup')}</span>
+            </button>
+          </form>
+        {/if}
+      {/if}
+    </div>
+  </section>
+
+  {#if totpEnabled}
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><i data-lucide="shield-off"></i><span>{t.get('security.disableTitle')}</span></h2>
+          <p class="card-subtitle">{t.get('security.disableSubtitle')}</p>
+        </div>
+      </div>
+      <div class="card-body space-y-4">
+        <p class="text-sm text-slate-400">{t.get('security.disableDescription')}</p>
+        <form method="post" action="/admin/security/totp/disable" class="space-y-4" autocomplete="off">
+          <input type="hidden" name="csrf" value="{csrfToken}">
+          <div class="field">
+            <label for="totp-disable-password" class="label">{t.get('password.current')}</label>
+            <input id="totp-disable-password" name="password" type="password" class="input" autocomplete="current-password" required maxlength="128">
+          </div>
+          <div class="field">
+            <label for="totp-disable-code" class="label">{t.get('security.code')}</label>
+            <input id="totp-disable-code" name="code" type="text" class="input mono" autocomplete="one-time-code" inputmode="text" autocapitalize="characters" spellcheck="false" required maxlength="64" placeholder="123456">
+            <p class="field-help">{t.get('security.codeHelp')}</p>
+          </div>
+          <button type="submit" class="btn btn-danger w-full">
+            <i data-lucide="shield-off"></i><span>{t.get('security.disable')}</span>
+          </button>
+        </form>
+        <p class="text-[11px] leading-relaxed text-slate-500">{t.get('security.disableNote')}</p>
+      </div>
+    </section>
+  {/if}
+</div>
+{/content}
+{/include}

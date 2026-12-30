@@ -46,6 +46,12 @@
         <span>{t.get('login.passwordChanged')}</span>
       </div>
     {/if}
+    {#if totpDisabled}
+      <div class="alert alert-success mt-5" role="status">
+        <i data-lucide="check-circle-2"></i>
+        <span>{t.get('login.totpDisabled')}</span>
+      </div>
+    {/if}
 
     {#if hasError}
       <div class="alert alert-error mt-5" role="alert">

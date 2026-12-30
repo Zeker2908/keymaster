@@ -1,11 +1,12 @@
 package ru.zeker.keymaster.admin;
 
+import com.bastiaanjansen.otp.TOTPGenerator;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import io.quarkus.vertx.VertxContextSupport;
+import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.IntegrationTestBase;
@@ -25,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
@@ -186,6 +189,8 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         assertFalse(html.contains(sessionId));
         assertFalse(html.contains(AdminUiTestProfile.ADMIN_PASSWORD));
         assertTrue(html.contains("data-modal=\"change-password\""));
+        assertTrue(html.contains("href=\"/admin/security\""));
+        assertTrue(html.contains("Безопасность"));
         assertTrue(html.contains("data-form-error"));
         assertTrue(html.contains("\"includeIndicatorStyles\":false"));
         int appScript = html.indexOf("/admin/assets/js/app.js");
@@ -198,6 +203,247 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         assertNotNull(csrf);
         assertEquals(43, csrf.length());
         assertNotEquals(sessionId, csrf);
+    }
+
+    @Test
+    void totpAdminLoginRequiresSecondStepAndPrincipalResetRevokesTotp() {
+        String login = uniqueLogin();
+        Response created = createUser(login, List.of("admin"));
+        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
+        try {
+            Response setup = given()
+                    .header(USER_ID_HEADER, userId.toString())
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("password", VALID_PASSWORD))
+                    .when()
+                    .post("/v1/auth/totp/setup");
+            setup.then().statusCode(200);
+            String secret = setup.jsonPath().getString("secret");
+
+            Response confirm = given()
+                    .header(USER_ID_HEADER, userId.toString())
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("code", new TOTPGenerator.Builder(secret).build().at(Instant.now())))
+                    .when()
+                    .post("/v1/auth/totp/confirm");
+            confirm.then().statusCode(200);
+            List<String> recoveryCodes = confirm.jsonPath().getList("recoveryCodes", String.class);
+            assertEquals(10, recoveryCodes.size());
+
+            Response firstStep = postLogin(login, VALID_PASSWORD);
+            firstStep.then().statusCode(200);
+            assertNull(firstStep.getHeader("Set-Cookie"));
+            String totpHtml = firstStep.asString();
+            assertTrue(totpHtml.contains("action=\"/login/totp\""));
+            assertTrue(totpHtml.contains("name=\"challengeId\""));
+            Matcher challengeMatcher = Pattern.compile("name=\"challengeId\" value=\"([^\"]+)\"")
+                    .matcher(totpHtml);
+            assertTrue(challengeMatcher.find());
+            String challengeId = challengeMatcher.group(1);
+            assertTrue(challengeId.matches("[A-Za-z0-9_-]{43}"));
+
+            Response wrongCode = postTotp(challengeId, "bad-code");
+            wrongCode.then().statusCode(401);
+            assertNull(wrongCode.getHeader("Set-Cookie"));
+            assertTrue(wrongCode.asString().contains("action=\"/login/totp\""));
+            assertTrue(wrongCode.asString().contains(challengeId));
+
+            Response verified = postTotp(challengeId, recoveryCodes.get(0));
+            verified.then().statusCode(303);
+            assertEquals("/admin", verified.getHeader("Location"));
+            String sessionId = sessionFromCookie(verified.getHeader("Set-Cookie"));
+            assertNotNull(sessionId);
+
+            Response dashboard = getPage("/admin", sessionId);
+            dashboard.then().statusCode(200);
+            assertTrue(dashboard.asString().contains("Панель управления"));
+
+            Response principalPage = getPage("/admin/principals/" + userId, sessionId);
+            principalPage.then().statusCode(200);
+            String principalHtml = principalPage.asString();
+            assertTrue(principalHtml.contains("data-modal=\"reset-totp\""));
+            assertTrue(principalHtml.contains("/admin/principals/" + userId + "/reset-totp"));
+            String csrf = csrfFrom(principalHtml);
+            assertNotNull(csrf);
+
+            Response reset = htmxPost(sessionId, csrf, "/admin/principals/" + userId + "/reset-totp", Map.of());
+            reset.then().statusCode(200);
+
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.totp_credential
+                    WHERE principal_id = $1
+                    """, userId));
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.totp_recovery_code
+                    WHERE principal_id = $1
+                    """, userId));
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'totp.reset'
+                      AND target_type = 'user'
+                      AND target_id = $1
+                    """, userId.toString()));
+
+            Response loginAfterReset = postLogin(login, VALID_PASSWORD);
+            loginAfterReset.then().statusCode(303);
+            assertEquals("/admin", loginAfterReset.getHeader("Location"));
+        } finally {
+            cleanupPrincipal(userId);
+        }
+    }
+
+    @Test
+    void totpCanBeEnabledConfirmedAndDisabledFromAdminSecurityPage() throws Throwable {
+        String login = uniqueLogin();
+        UUID userId = UUID.fromString(createUser(login, List.of("admin")).jsonPath().getString("id"));
+        try {
+            String session = loginAndSession(login, VALID_PASSWORD);
+            Response security = getPage("/admin/security", session);
+            security.then().statusCode(200);
+            String securityHtml = security.asString();
+            assertTrue(securityHtml.contains("Управляйте двухфакторной аутентификацией"));
+            assertTrue(securityHtml.contains("action=\"/admin/security/totp/setup\""));
+            assertFalse(securityHtml.contains("action=\"/admin/security/totp/disable\""));
+            String csrf = csrfFrom(securityHtml);
+            assertNotNull(csrf);
+
+            Response wrongPassword = formPost(session, csrf, "/admin/security/totp/setup",
+                    Map.of("password", "WrongCurrentPassword123!"));
+            wrongPassword.then().statusCode(303);
+            assertEquals("/admin/security", wrongPassword.getHeader("Location"));
+            Response wrongPasswordPage = getPage("/admin/security", session);
+            wrongPasswordPage.then().statusCode(200);
+            assertTrue(wrongPasswordPage.asString().contains("Неверный текущий пароль"));
+
+            Response setup = formPost(session, csrf, "/admin/security/totp/setup",
+                    Map.of("password", VALID_PASSWORD));
+            setup.then().statusCode(303);
+            assertEquals("/admin/security", setup.getHeader("Location"));
+
+            Response pendingPage = getPage("/admin/security", session);
+            pendingPage.then().statusCode(200);
+            String pendingHtml = pendingPage.asString();
+            assertTrue(pendingHtml.contains("Подтвердите настройку TOTP"));
+            assertTrue(pendingHtml.contains("action=\"/admin/security/totp/confirm\""));
+            assertTrue(pendingHtml.contains("id=\"totp-qr\""));
+            Matcher qrMatcher = Pattern.compile(
+                    "id=\"totp-qr\"[^>]*src=\"data:image/svg\\+xml;base64,([^\"]+)\"")
+                    .matcher(pendingHtml);
+            assertTrue(qrMatcher.find());
+            String qrSvg = new String(Base64.getDecoder().decode(qrMatcher.group(1)),
+                    StandardCharsets.UTF_8);
+            assertTrue(qrSvg.startsWith("<svg "));
+            assertTrue(qrSvg.contains("<path "));
+            String secret = elementById(pendingHtml, "totp-secret");
+            assertNotNull(secret);
+            assertTrue(secret.matches("[A-Z2-7]+"));
+
+            Response wrongCode = formPost(session, csrf, "/admin/security/totp/confirm",
+                    Map.of("code", "000000"));
+            wrongCode.then().statusCode(303);
+            assertEquals("/admin/security", wrongCode.getHeader("Location"));
+            Response wrongCodePage = getPage("/admin/security", session);
+            wrongCodePage.then().statusCode(200);
+            String wrongCodeHtml = wrongCodePage.asString();
+            assertTrue(wrongCodeHtml.contains("Неверный код подтверждения или восстановления"));
+            assertEquals(secret, elementById(wrongCodeHtml, "totp-secret"));
+
+            String code = new TOTPGenerator.Builder(secret).build().at(Instant.now());
+            Response confirmed = formPost(session, csrf, "/admin/security/totp/confirm",
+                    Map.of("code", code));
+            confirmed.then().statusCode(200);
+            String recoveryHtml = confirmed.asString();
+            assertTrue(recoveryHtml.contains("Сохраните коды восстановления сейчас"));
+            assertTrue(confirmed.getHeader("Set-Cookie").contains("Max-Age=0"));
+            List<String> recoveryCodes = recoveryCodesFrom(recoveryHtml);
+            assertEquals(10, recoveryCodes.size());
+            assertTrue(recoveryHtml.contains("Все сессии отозваны"));
+
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.totp_credential
+                    WHERE principal_id = $1 AND confirmed_at IS NOT NULL
+                    """, userId));
+            assertEquals(10L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.totp_recovery_code
+                    WHERE principal_id = $1 AND used_at IS NULL
+                    """, userId));
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'totp.enabled' AND target_id = $1
+                    """, userId.toString()));
+
+            Response staleSession = getPage("/admin/security", session);
+            staleSession.then().statusCode(303);
+            assertEquals("/login", staleSession.getHeader("Location"));
+
+            Response loginStep = postLogin(login, VALID_PASSWORD);
+            loginStep.then().statusCode(200);
+            Matcher challengeMatcher = Pattern.compile("name=\"challengeId\" value=\"([^\"]+)\"")
+                    .matcher(loginStep.asString());
+            assertTrue(challengeMatcher.find());
+            Response verified = postTotp(challengeMatcher.group(1), recoveryCodes.get(0));
+            verified.then().statusCode(303);
+            String enabledSession = sessionFromCookie(verified.getHeader("Set-Cookie"));
+            assertNotNull(enabledSession);
+
+            Response enabledPage = getPage("/admin/security", enabledSession);
+            enabledPage.then().statusCode(200);
+            String enabledHtml = enabledPage.asString();
+            assertTrue(enabledHtml.contains("Защита TOTP включена для вашей учётной записи"));
+            assertTrue(enabledHtml.contains("action=\"/admin/security/totp/disable\""));
+            String enabledCsrf = csrfFrom(enabledHtml);
+            assertNotNull(enabledCsrf);
+
+            Response wrongDisablePassword = formPost(enabledSession, enabledCsrf,
+                    "/admin/security/totp/disable", Map.of(
+                            "password", "WrongCurrentPassword123!",
+                            "code", recoveryCodes.get(1)
+                    ));
+            wrongDisablePassword.then().statusCode(303);
+            assertEquals("/admin/security", wrongDisablePassword.getHeader("Location"));
+            assertTrue(getPage("/admin/security", enabledSession).asString()
+                    .contains("Неверный текущий пароль"));
+
+            Response disabled = formPost(enabledSession, enabledCsrf,
+                    "/admin/security/totp/disable", Map.of(
+                            "password", VALID_PASSWORD,
+                            "code", recoveryCodes.get(1)
+                    ));
+            disabled.then().statusCode(303);
+            assertEquals("/login?totpDisabled=1", disabled.getHeader("Location"));
+            assertTrue(disabled.getHeader("Set-Cookie").contains("Max-Age=0"));
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.totp_credential
+                    WHERE principal_id = $1
+                    """, userId));
+            assertEquals(0L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.totp_recovery_code
+                    WHERE principal_id = $1
+                    """, userId));
+            assertEquals(1L, count("""
+                    SELECT count(*) AS c
+                    FROM keymaster.audit_log
+                    WHERE action = 'totp.disabled' AND target_id = $1
+                    """, userId.toString()));
+
+            Response notice = getPage("/login?totpDisabled=1", enabledSession);
+            notice.then().statusCode(200);
+            assertTrue(notice.asString().contains("TOTP отключён. Войдите снова."));
+
+            Response loginAfterDisable = postLogin(login, VALID_PASSWORD);
+            loginAfterDisable.then().statusCode(303);
+            assertEquals("/admin", loginAfterDisable.getHeader("Location"));
+        } finally {
+            cleanupPrincipal(userId);
+        }
     }
 
     @Test
@@ -938,7 +1184,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                     "PUT /api/keymaster/v1/admin/users/&#123;id&#125;/password"));
 
             adminRequest()
-                    .contentType(io.restassured.http.ContentType.JSON)
+                    .contentType(ContentType.JSON)
                     .body(Map.of(
                             "service", "keymaster",
                             "method", "POST",
@@ -955,7 +1201,7 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
             assertFalse(afterOneRule.contains("POST /api/keymaster/v1/admin/users"));
 
             adminRequest()
-                    .contentType(io.restassured.http.ContentType.JSON)
+                    .contentType(ContentType.JSON)
                     .body(Map.of(
                             "service", "keymaster",
                             "method", "PUT",
@@ -1125,6 +1371,31 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
         assertTrue(page.asString().contains("Shared through database"));
     }
 
+    private Response formPost(String sessionId, String csrf, String path, Map<String, String> form) {
+        var request = given()
+                .redirects().follow(false)
+                .header("Cookie", COOKIE_HEADER + sessionId)
+                .header("Origin", ORIGIN)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("csrf", csrf);
+        form.forEach(request::formParam);
+        return request.when().post(ORIGIN + path);
+    }
+
+    private static String elementById(String html, String id) {
+        Matcher matcher = Pattern.compile("id=\"" + Pattern.quote(id) + "\"[^>]*>([^<]+)<").matcher(html);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private static List<String> recoveryCodesFrom(String html) {
+        Matcher matcher = Pattern.compile("data-recovery-code>([^<]+)<").matcher(html);
+        List<String> codes = new java.util.ArrayList<>();
+        while (matcher.find()) {
+            codes.add(matcher.group(1));
+        }
+        return codes;
+    }
+
     private Response postLogin(String login, String password) {
         return given()
                 .redirects().follow(false)
@@ -1134,6 +1405,17 @@ class AdminUiIntegrationTest extends IntegrationTestBase {
                 .formParam("password", password)
                 .when()
                 .post(ORIGIN + "/login");
+    }
+
+    private Response postTotp(String challengeId, String code) {
+        return given()
+                .redirects().follow(false)
+                .header("Origin", ORIGIN)
+                .contentType("application/x-www-form-urlencoded")
+                .formParam("challengeId", challengeId)
+                .formParam("code", code)
+                .when()
+                .post(ORIGIN + "/login/totp");
     }
 
     private String loginAndSession() {

@@ -9,6 +9,7 @@ import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.config.KeysConfig;
 import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
 import ru.zeker.keymaster.service.metrics.SigningKeyMetrics;
+import ru.zeker.keymaster.service.totp.TotpService;
 
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -26,6 +27,7 @@ class MasterKeyReencryptSchedulerTest {
 
     private final SigningKeyService keys = mock(SigningKeyService.class);
     private final AdminSessionStore sessions = mock(AdminSessionStore.class);
+    private final TotpService totp = mock(TotpService.class);
     private final KeysConfig config = mock(KeysConfig.class);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final SigningKeyMetrics metrics = new SigningKeyMetrics(registry);
@@ -44,6 +46,7 @@ class MasterKeyReencryptSchedulerTest {
 
         verify(keys, never()).reencryptStaleKeys();
         verify(sessions, never()).reencryptStaleSessions();
+        verify(totp, never()).reencryptStaleSecrets();
     }
 
     @Test
@@ -62,6 +65,7 @@ class MasterKeyReencryptSchedulerTest {
         }
 
         verify(sessions, never()).reencryptStaleSessions();
+        verify(totp, never()).reencryptStaleSecrets();
         assertEquals(1.0, registry.get("keymaster.master_key.reencrypt_tick_failures")
                 .counter().count());
     }
@@ -73,10 +77,13 @@ class MasterKeyReencryptSchedulerTest {
                 .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(2, 0, 0)));
         when(sessions.reencryptStaleSessions())
                 .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(1, 0, 0)));
+        when(totp.reencryptStaleSecrets())
+                .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(0, 0, 0)));
 
         scheduler().scheduledTick().await().indefinitely();
 
         verify(sessions).reencryptStaleSessions();
+        verify(totp).reencryptStaleSecrets();
         assertEquals(3.0, registry.get("keymaster.master_key.reencrypted").counter().count());
         assertEquals(0.0, registry.get("keymaster.master_key.reencrypt_pending").gauge().value());
         assertEquals(0.0, registry.find("keymaster.master_key.reencrypt_failures")
@@ -91,6 +98,8 @@ class MasterKeyReencryptSchedulerTest {
                 .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(0, 1, 3)));
         when(sessions.reencryptStaleSessions())
                 .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(1, 2, 4)));
+        when(totp.reencryptStaleSecrets())
+                .thenReturn(Uni.createFrom().item(new MasterKeyReencryptionResult(0, 0, 0)));
 
         CapturingHandler logs = attachLogs();
         try {
@@ -106,7 +115,7 @@ class MasterKeyReencryptSchedulerTest {
     }
 
     private MasterKeyReencryptScheduler scheduler() {
-        return new MasterKeyReencryptScheduler(keys, sessions, config, metrics, vertx);
+        return new MasterKeyReencryptScheduler(keys, sessions, totp, config, metrics, vertx);
     }
 
     private static CapturingHandler attachLogs() {

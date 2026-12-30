@@ -18,14 +18,17 @@ import ru.zeker.keymaster.dto.request.NewRoleRequest;
 import ru.zeker.keymaster.dto.request.NewRuleRequest;
 import ru.zeker.keymaster.dto.request.NewUserRequest;
 import ru.zeker.keymaster.dto.request.ResetPasswordRequest;
-import ru.zeker.keymaster.dto.response.ClientResponse;
-import ru.zeker.keymaster.dto.response.ClientSecretResponse;
+import ru.zeker.keymaster.dto.request.TotpConfirmRequest;
+import ru.zeker.keymaster.dto.request.TotpDisableRequest;
+import ru.zeker.keymaster.dto.request.TotpSetupRequest;
+import ru.zeker.keymaster.exception.KeyMasterException;
 import ru.zeker.keymaster.service.ClientService;
 import ru.zeker.keymaster.service.DelegationService;
 import ru.zeker.keymaster.service.PrincipalService;
 import ru.zeker.keymaster.service.RoleService;
 import ru.zeker.keymaster.service.RuleService;
 import ru.zeker.keymaster.service.key.SigningKeyService;
+import ru.zeker.keymaster.service.totp.TotpService;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.time.Instant;
@@ -33,6 +36,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +56,7 @@ public class AdminActionResource {
     private final DelegationService delegations;
     private final RuleService rules;
     private final SigningKeyService signingKeys;
+    private final TotpService totp;
     private final AdminSessionService sessions;
     private final Validator validator;
     private final AdminHttp http;
@@ -61,6 +68,7 @@ public class AdminActionResource {
             DelegationService delegations,
             RuleService rules,
             SigningKeyService signingKeys,
+            TotpService totp,
             AdminSessionService sessions,
             Validator validator,
             AdminHttp http
@@ -71,6 +79,7 @@ public class AdminActionResource {
         this.delegations = delegations;
         this.rules = rules;
         this.signingKeys = signingKeys;
+        this.totp = totp;
         this.sessions = sessions;
         this.validator = validator;
         this.http = http;
@@ -136,6 +145,74 @@ public class AdminActionResource {
         });
     }
 
+    public void resetTotp(RoutingContext ctx) {
+        runMutation(ctx, "/admin/users", "flash.totpReset", () ->
+                totp.adminReset(actor(ctx), principalId(ctx)).replaceWithVoid());
+    }
+
+    public void setupOwnTotp(RoutingContext ctx) {
+        runSecurityMutation(ctx, "flash.totpSetupStarted", () -> {
+            char[] password = securityPassword(ctx);
+            try {
+                return totp.setup(actor(ctx), new TotpSetupRequest(password))
+                        .replaceWithVoid()
+                        .onTermination().invoke(() -> Secrets.wipe(password));
+            } catch (RuntimeException e) {
+                Secrets.wipe(password);
+                throw e;
+            }
+        });
+    }
+
+    public void confirmOwnTotp(RoutingContext ctx) {
+        char[] codeChars = null;
+        Uni<Void> action;
+        try {
+            codeChars = securityCode(ctx).toCharArray();
+            char[] toWipe = codeChars;
+            action = totp.confirm(actor(ctx), new TotpConfirmRequest(toWipe))
+                    .onTermination().invoke(() -> Secrets.wipe(toWipe))
+                    .chain(result -> sessions.endLocalSession(http.sessionCookie(ctx))
+                            .flatMap(ignored -> {
+                                ctx.response().putHeader("Set-Cookie", http.clearSessionCookie());
+                                Map<String, Object> data = new HashMap<>();
+                                data.put("recoveryCodes", result.recoveryCodes());
+                                data.put("recoveryCodesText", String.join("\n", result.recoveryCodes()));
+                                return http.renderPage(ctx, "admin/totp-recovery", data);
+                            }));
+        } catch (RuntimeException e) {
+            Secrets.wipe(codeChars);
+            action = Uni.createFrom().failure(e);
+        }
+        http.execute(ctx, action.onFailure().recoverWithUni(
+                failure -> http.mutationFailure(
+                        ctx, localizeSecurityFailure(ctx, failure), "/admin/security")));
+    }
+
+    public void disableOwnTotp(RoutingContext ctx) {
+        char[] password = null;
+        Uni<Void> action;
+        try {
+            password = securityPassword(ctx);
+            String code = securityCode(ctx);
+            char[] toWipe = password;
+            action = totp.disable(actor(ctx), new TotpDisableRequest(toWipe, code))
+                    .onTermination().invoke(() -> Secrets.wipe(toWipe))
+                    .chain(() -> sessions.endLocalSession(http.sessionCookie(ctx)))
+                    .flatMap(ignored -> {
+                        ctx.response().putHeader("Set-Cookie", http.clearSessionCookie());
+                        http.redirect(ctx, "/login?totpDisabled=1", 303);
+                        return Uni.createFrom().voidItem();
+                    });
+        } catch (RuntimeException e) {
+            Secrets.wipe(password);
+            action = Uni.createFrom().failure(e);
+        }
+        http.execute(ctx, action.onFailure().recoverWithUni(
+                failure -> http.mutationFailure(
+                        ctx, localizeSecurityFailure(ctx, failure), "/admin/security")));
+    }
+
     public void changeOwnPassword(RoutingContext ctx) {
         char[] current = null;
         char[] replacement = null;
@@ -148,10 +225,10 @@ public class AdminActionResource {
             if (current.length > 128 || replacement.length > 128) {
                 throw new AdminBadRequestException("Password is too long");
             }
-            if (!java.util.Arrays.equals(replacement, confirmation)) {
+            if (!Arrays.equals(replacement, confirmation)) {
                 throw new AdminBadRequestException("New password and confirmation do not match");
             }
-            if (java.util.Arrays.equals(current, replacement)) {
+            if (Arrays.equals(current, replacement)) {
                 throw new AdminBadRequestException("New password must be different from current password");
             }
             Secrets.wipe(confirmation);
@@ -314,6 +391,56 @@ public class AdminActionResource {
                 .onFailure().recoverWithUni(failure -> http.mutationFailure(ctx, failure, fallback)));
     }
 
+    private void runSecurityMutation(RoutingContext ctx, String successKey, Supplier<Uni<Void>> operation) {
+        Uni<Void> action;
+        try {
+            action = operation.get();
+        } catch (RuntimeException e) {
+            action = Uni.createFrom().failure(e);
+        }
+        http.execute(ctx, action
+                .flatMap(ignored -> http.mutationSuccess(ctx, successKey, "/admin/security"))
+                .onFailure().recoverWithUni(failure -> http.mutationFailure(
+                        ctx, localizeSecurityFailure(ctx, failure), "/admin/security")));
+    }
+
+    private char[] securityPassword(RoutingContext ctx) {
+        String password = ctx.request().getFormAttribute("password");
+        if (password == null || password.isEmpty()) {
+            throw new AdminBadRequestException(http.message(ctx, "security.error.passwordRequired"));
+        }
+        if (password.length() > 128) {
+            throw new AdminBadRequestException(http.message(ctx, "security.error.invalidPassword"));
+        }
+        return password.toCharArray();
+    }
+
+    private String securityCode(RoutingContext ctx) {
+        String code = ctx.request().getFormAttribute("code");
+        if (code == null || code.isBlank() || code.length() > 128) {
+            throw new AdminBadRequestException(http.message(ctx, "security.error.invalidCode"));
+        }
+        return code.trim();
+    }
+
+    private Throwable localizeSecurityFailure(RoutingContext ctx, Throwable failure) {
+        if (failure instanceof KeyMasterException keyMaster) {
+            String key = switch (keyMaster.getCode()) {
+                case INVALID_CREDENTIALS -> "security.error.invalidPassword";
+                case INVALID_TOTP_CODE -> "security.error.invalidCode";
+                case TOTP_ALREADY_ENABLED -> "security.error.alreadyEnabled";
+                case TOTP_NOT_ENABLED -> "security.error.notEnabled";
+                case TOTP_NOT_PENDING -> "security.error.notPending";
+                case TOO_MANY_REQUESTS -> "security.error.tooManyAttempts";
+                default -> null;
+            };
+            if (key != null) {
+                return new KeyMasterException(keyMaster.getCode(), http.message(ctx, key));
+            }
+        }
+        return failure;
+    }
+
     private void runSecretMutation(RoutingContext ctx, String fallback, Supplier<Uni<SecretResult>> operation) {
         Uni<SecretResult> action;
         try {
@@ -332,7 +459,7 @@ public class AdminActionResource {
         String note = translator.get(secret.noteKey());
         ctx.response().putHeader("HX-Trigger",
                 "{\"toast\":{\"type\":\"success\",\"message\":\"" + title.replace("\"", "\\\"") + "\"}}");
-        Map<String, Object> data = new java.util.HashMap<>();
+        Map<String, Object> data = new HashMap<>();
         data.put("secretTitle", title);
         data.put("secretClientId", secret.clientId());
         data.put("secretValue", secret.secret());
@@ -415,7 +542,7 @@ public class AdminActionResource {
         Set<ConstraintViolation<T>> violations = validator.validate(request);
         if (!violations.isEmpty()) {
             String message = violations.stream()
-                    .sorted(java.util.Comparator.comparing(v -> v.getPropertyPath().toString()))
+                    .sorted(Comparator.comparing(v -> v.getPropertyPath().toString()))
                     .map(v -> v.getPropertyPath() + ": " + v.getMessage())
                     .collect(Collectors.joining("; "));
             throw new AdminBadRequestException("Validation failed: " + message);

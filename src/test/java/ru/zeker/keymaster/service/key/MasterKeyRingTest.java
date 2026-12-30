@@ -1,6 +1,5 @@
 package ru.zeker.keymaster.service.key;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.Base64;

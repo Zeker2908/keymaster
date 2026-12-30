@@ -13,6 +13,7 @@ import ru.zeker.keymaster.domain.RevokedReason;
 import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.LoginRequest;
+import ru.zeker.keymaster.dto.request.TotpLoginRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -25,6 +26,7 @@ import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
 import ru.zeker.keymaster.service.throttle.LoginThrottle;
 import ru.zeker.keymaster.service.throttle.ThrottleTicket;
+import ru.zeker.keymaster.service.totp.TotpService;
 import ru.zeker.keymaster.util.RetryAfter;
 import ru.zeker.keymaster.util.Secrets;
 
@@ -43,12 +45,24 @@ public class AuthService {
     private final AccessTokenFactory tokenFactory;
     private final RefreshTokenService refreshTokens;
     private final PrincipalService principals;
+    private final TotpService totp;
     private final PasswordHasher hasher;
     private final LoginMetrics metrics;
     private final LoginThrottle throttle;
     private final Clock clock;
 
     private volatile String dummyHash;
+
+    public sealed interface LoginResult permits LoginResult.Tokens, LoginResult.TotpChallenge {
+        record Tokens(TokensResponse tokens) implements LoginResult {
+        }
+
+        record TotpChallenge(String challengeId, long expiresInSeconds) implements LoginResult {
+        }
+    }
+
+    public record SignedIn(Subject subject, String login, TokensResponse tokens) {
+    }
 
     void onStart(@Observes StartupEvent e) throws Throwable {
         dummyHash = VertxContextSupport.subscribeAndAwait(
@@ -58,7 +72,7 @@ public class AuthService {
         );
     }
 
-    public Uni<TokensResponse> login(Actor actor, LoginRequest request) {
+    public Uni<LoginResult> login(Actor actor, LoginRequest request) {
         ThrottleTicket ticket;
 
         try {
@@ -83,12 +97,36 @@ public class AuthService {
         }
 
         return doLogin(request)
-                .onItem().invoke(() -> {
+                .onItem().invoke(result -> {
                     ticket.success();
-                    metrics.success();
+                    if (result instanceof LoginResult.Tokens) {
+                        metrics.success();
+                    }
                 })
                 .onFailure(failure -> !isInvalidCredentials(failure)).invoke(ticket::refund)
-                .onFailure().invoke(_ -> Secrets.wipe(request.password()));
+                .onTermination().invoke(() -> Secrets.wipe(request.password()));
+    }
+
+    public Uni<SignedIn> loginTotp(Actor actor, TotpLoginRequest request) {
+        if (request == null) {
+            return Uni.createFrom().failure(new KeyMasterException(ErrorCode.INVALID_LOGIN_CHALLENGE));
+        }
+
+        char[] code = request.code();
+        Instant now = clock.instant();
+
+        return totp.verifyChallenge(actor, request.challengeId(), code, now)
+                .chain(verified -> principals.getSubjectById(verified.principalId())
+                        .chain(subject -> {
+                            if (subject == null) {
+                                return invalidChallenge();
+                            }
+                            return issueTokens(subject)
+                                    .map(tokens -> new SignedIn(subject, verified.login(), tokens));
+                        }))
+                .onItem().invoke(_ -> metrics.success())
+                .onFailure(AuthService::isInvalidTotpCode).invoke(_ -> metrics.failure())
+                .onTermination().invoke(() -> Secrets.wipe(code));
     }
 
     public Uni<TokensResponse> refresh(String refreshToken) {
@@ -116,7 +154,7 @@ public class AuthService {
         return refreshTokens.revokeAll(refreshToken, RevokedReason.LOGOUT, clock.instant());
     }
 
-    private Uni<TokensResponse> doLogin(LoginRequest request) {
+    private Uni<LoginResult> doLogin(LoginRequest request) {
         return principals.getByLogin(request.login())
                 .chain(subject -> {
                     String hash = subject != null ? subject.secretHash() : dummyHash;
@@ -124,14 +162,28 @@ public class AuthService {
                             .chain(valid -> {
                                 if (subject == null || !valid) {
                                     metrics.failure();
-                                    log.warn("Login failed: userId={}", subject != null ? subject.userId() : null);
+                                    log.warn("Login failed: userId={}",
+                                            subject != null ? subject.userId() : null);
 
                                     return Uni.createFrom().failure(
                                             new KeyMasterException(ErrorCode.INVALID_CREDENTIALS)
                                     );
                                 }
 
-                                return issueTokens(subject);
+                                return totp.isEnabled(subject.userId())
+                                        .chain(enabled -> {
+                                            if (!enabled) {
+                                                return issueTokens(subject)
+                                                        .map(LoginResult.Tokens::new);
+                                            }
+
+                                            String normalizedLogin = LoginNormalizer.normalize(request.login());
+                                            return totp.createChallenge(subject.userId(), normalizedLogin, clock.instant())
+                                                    .map(challenge -> new LoginResult.TotpChallenge(
+                                                            challenge.challengeId(),
+                                                            challenge.expiresInSeconds()
+                                                    ));
+                                        });
                             });
                 });
     }
@@ -174,9 +226,18 @@ public class AuthService {
         return Uni.createFrom().failure(new KeyMasterException(ErrorCode.INVALID_REFRESH_TOKEN));
     }
 
+    private static Uni<SignedIn> invalidChallenge() {
+        return Uni.createFrom().failure(new KeyMasterException(ErrorCode.INVALID_LOGIN_CHALLENGE));
+    }
+
     private static boolean isInvalidCredentials(Throwable failure) {
         return failure instanceof KeyMasterException exception
                 && exception.hasCode(ErrorCode.INVALID_CREDENTIALS);
+    }
+
+    private static boolean isInvalidTotpCode(Throwable failure) {
+        return failure instanceof KeyMasterException exception
+                && exception.hasCode(ErrorCode.INVALID_TOTP_CODE);
     }
 
     private static boolean hasAcceptablePassword(char[] password) {

@@ -41,3 +41,36 @@
   color: rgb(103 232 249);
 }
 
+.totp-setup-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .totp-setup-grid {
+    grid-template-columns: 220px minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.totp-qr-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(30 41 59);
+  background-color: rgba(15, 23, 42, 0.5);
+  padding: 1rem;
+}
+
+.totp-qr {
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+  border-radius: 0.5rem;
+  background-color: #fff;
+  padding: 0.5rem;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+}
+

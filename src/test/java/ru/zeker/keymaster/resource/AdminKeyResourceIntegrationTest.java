@@ -6,7 +6,6 @@ import io.restassured.response.Response;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.SigningKeyIntegrationTestBase;
 import ru.zeker.keymaster.SigningKeyTestStore.StoredKey;
-import ru.zeker.keymaster.domain.key.KeyState;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -23,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @QuarkusTest
 class AdminKeyResourceIntegrationTest extends SigningKeyIntegrationTestBase {
