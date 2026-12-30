@@ -152,6 +152,17 @@
             <i data-lucide="key"></i><span>{t.get('principal.resetPassword')}</span>
           </button>
           <p class="text-[11px] leading-relaxed text-slate-500">{t.get('principal.resetPasswordNote')}</p>
+          {#if totpEnabled}
+            <div class="border-t border-slate-800 pt-3">
+              <p class="mb-2 text-xs font-medium text-emerald-300">{t.get('principal.totpEnabled')}</p>
+              <button type="button" class="btn btn-danger w-full" data-modal-open="reset-totp">
+                <i data-lucide="shield-off"></i><span>{t.get('principal.resetTotp')}</span>
+              </button>
+              <p class="mt-2 text-[11px] leading-relaxed text-slate-500">{t.get('principal.resetTotpNote')}</p>
+            </div>
+          {#else}
+            <p class="text-xs text-slate-500">{t.get('principal.totpDisabled')}</p>
+          {/if}
         {#else}
           <form hx-post="/admin/clients/{principal.id}/rotate-secret" hx-target="#modal-root" hx-swap="innerHTML"
                 hx-confirm="{t.get('principal.rotateConfirm')}">
@@ -190,6 +201,28 @@
     </div>
   </form>
 </div>
+{#if totpEnabled}
+<div class="modal-overlay hidden" data-modal="reset-totp" role="dialog" aria-modal="true" aria-labelledby="reset-totp-title" aria-hidden="true">
+  <form class="modal-panel" hx-post="/admin/principals/{principal.id}/reset-totp"
+        hx-confirm="{t.fmt1('principal.resetTotpConfirm', principal.login)}">
+    <input type="hidden" name="csrf" value="{csrfToken}">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="reset-totp-title">{t.get('principal.resetTotp')}</h2>
+        <p class="modal-description">{t.fmt1('principal.resetTotpDescription', principal.login)}</p>
+      </div>
+      <button type="button" class="btn-icon" data-modal-close aria-label="{t.get('common.closeModal')}"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="warn-box">{t.get('principal.resetTotpNote')}</div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-modal-close>{t.get('common.cancel')}</button>
+      <button type="submit" class="btn btn-danger"><i data-lucide="shield-off"></i><span>{t.get('principal.resetTotp')}</span></button>
+    </div>
+  </form>
+</div>
+{/if}
 {/if}
 {/content}
 {/include}

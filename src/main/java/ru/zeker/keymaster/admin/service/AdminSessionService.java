@@ -14,6 +14,7 @@ import ru.zeker.keymaster.domain.context.Actor;
 import ru.zeker.keymaster.domain.entity.Role;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.dto.request.LoginRequest;
+import ru.zeker.keymaster.dto.request.TotpLoginRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -60,10 +61,18 @@ public class AdminSessionService {
     public record CreatedSession(String rawSessionId, AdminSession session) {
     }
 
-    public Uni<CreatedSession> login(LoginRequest request, String clientIp, String requestId) {
+    public sealed interface LoginResult permits LoginResult.Session, LoginResult.TotpChallenge {
+        record Session(CreatedSession created) implements LoginResult {
+        }
+
+        record TotpChallenge(String challengeId, long expiresInSeconds) implements LoginResult {
+        }
+    }
+
+    public Uni<LoginResult> login(LoginRequest request, String clientIp, String requestId) {
         String normalizedLogin = LoginNormalizer.normalize(request.login());
         Actor actor = new Actor(null, requestId, clientIp);
-        Uni<TokensResponse> login;
+        Uni<AuthService.LoginResult> login;
         try {
             login = auth.login(actor, request);
         } catch (RuntimeException e) {
@@ -72,9 +81,42 @@ public class AdminSessionService {
         }
 
         return login
-                .chain(response -> principals.getByLogin(request.login())
-                        .chain(subject -> createSession(normalizedLogin, response, subject)))
+                .chain(result -> switch (result) {
+                    case AuthService.LoginResult.Tokens tokens -> principals.getByLogin(request.login())
+                            .chain(subject -> createSession(normalizedLogin, tokens.tokens(), subject))
+                            .map(created -> (LoginResult) new LoginResult.Session(created));
+                    case AuthService.LoginResult.TotpChallenge challenge -> Uni.createFrom().item(
+                            new LoginResult.TotpChallenge(
+                                    challenge.challengeId(),
+                                    challenge.expiresInSeconds()
+                            ));
+                })
                 .onTermination().invoke(() -> Secrets.wipe(request.password()));
+    }
+
+    public Uni<CreatedSession> completeTotp(
+            String challengeId,
+            String code,
+            String clientIp,
+            String requestId
+    ) {
+        char[] codeChars = code == null ? null : code.toCharArray();
+        Actor actor = new Actor(null, requestId, clientIp);
+        Uni<AuthService.SignedIn> authenticated;
+        try {
+            authenticated = auth.loginTotp(actor, new TotpLoginRequest(challengeId, codeChars));
+        } catch (RuntimeException e) {
+            Secrets.wipe(codeChars);
+            return Uni.createFrom().failure(e);
+        }
+
+        return authenticated
+                .chain(result -> createSession(
+                        LoginNormalizer.normalize(result.login()),
+                        result.tokens(),
+                        result.subject()
+                ))
+                .onTermination().invoke(() -> Secrets.wipe(codeChars));
     }
 
     private Uni<CreatedSession> createSession(
@@ -243,6 +285,13 @@ public class AdminSessionService {
             log.warn("Admin UI logout cleanup failed");
             return Uni.createFrom().voidItem();
         });
+    }
+
+    public Uni<Void> endLocalSession(String rawSessionId) {
+        if (rawSessionId == null || rawSessionId.isBlank()) {
+            return Uni.createFrom().voidItem();
+        }
+        return store.remove(rawSessionId).replaceWithVoid();
     }
 
     @Scheduled(every = "${keymaster.admin-ui.cleanup-interval}")

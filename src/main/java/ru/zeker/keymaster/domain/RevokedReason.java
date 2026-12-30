@@ -6,5 +6,6 @@ public enum RevokedReason {
     PASSWORD_CHANGED,
     USER_DISABLED,
     SESSION_LIMIT,
-    ADMIN
+    ADMIN,
+    TOTP_CHANGED
 }

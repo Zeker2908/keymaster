@@ -161,6 +161,8 @@ public class AdminHttpServer {
         router.get("/language").handler(auth::language);
         router.get("/login").handler(auth::loginPage);
         router.post("/login").handler(auth::loginSubmit);
+        router.get("/login/totp").handler(auth::totpPage);
+        router.post("/login/totp").handler(auth::totpSubmit);
         router.post("/logout").handler(auth::logout);
 
         router.get("/admin").handler(pages::dashboard);
@@ -169,6 +171,7 @@ public class AdminHttpServer {
         router.get("/admin/clients").handler(pages::clientsPage);
         router.get("/admin/clients/content").handler(pages::clientsContent);
         router.get("/admin/principals/:id").handler(pages::principalPage);
+        router.get("/admin/security").handler(pages::securityPage);
         router.get("/admin/roles").handler(pages::rolesPage);
         router.get("/admin/rules").handler(pages::rulesPage);
         router.get("/admin/rules/content").handler(pages::rulesContent);
@@ -182,7 +185,11 @@ public class AdminHttpServer {
         router.post("/admin/principals/:id/disable").handler(actions::disablePrincipal);
         router.post("/admin/principals/:id/enable").handler(actions::enablePrincipal);
         router.post("/admin/principals/:id/reset-password").handler(actions::resetPassword);
+        router.post("/admin/principals/:id/reset-totp").handler(actions::resetTotp);
         router.post("/admin/change-password").handler(actions::changeOwnPassword);
+        router.post("/admin/security/totp/setup").handler(actions::setupOwnTotp);
+        router.post("/admin/security/totp/confirm").handler(actions::confirmOwnTotp);
+        router.post("/admin/security/totp/disable").handler(actions::disableOwnTotp);
 
         router.post("/admin/clients").handler(actions::createClient);
         router.post("/admin/clients/:id/rotate-secret").handler(actions::rotateClientSecret);

@@ -115,6 +115,9 @@
                   </div>
                 </div>
                 <div class="pt-1.5">
+                  <a href="/admin/security" class="dropdown-item w-full" role="menuitem" @click="close">
+                    <i data-lucide="shield-check"></i><span>{t.get('app.security')}</span>
+                  </a>
                   <button type="button" class="dropdown-item w-full" role="menuitem" data-modal-open="change-password" @click="close">
                     <i data-lucide="key-round"></i><span>{t.get('app.changePassword')}</span>
                   </button>

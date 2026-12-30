@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{t.get('security.recoveryTitle')} · {t.get('app.title')}</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/assets/images/favicon.svg">
+  <link rel="stylesheet" href="/admin/assets/css/admin.css">
+  <script src="/admin/assets/js/lucide.min.js" defer></script>
+  <script src="/admin/assets/js/app.js" defer></script>
+</head>
+<body class="login-page"
+      data-flash-type=""
+      data-flash-message=""
+      data-i18n-copied="{t.get('js.copied')}"
+      data-i18n-clipboard-unavailable="{t.get('js.clipboardUnavailable')}">
+  <main class="login-card">
+    <div class="mb-6 flex items-center gap-3">
+      <span class="brand-mark"><i data-lucide="shield-check"></i></span>
+      <div>
+        <p class="text-base font-semibold tracking-tight text-slate-50">KeyMaster Admin</p>
+        <p class="text-xs text-slate-500">{t.get('loginTotp.brandSub')}</p>
+      </div>
+    </div>
+
+    <div class="alert alert-success" role="status">
+      <i data-lucide="check-circle-2"></i>
+      <span>{t.get('security.recoveryTitle')}</span>
+    </div>
+    <p class="mt-4 text-sm text-slate-300">{t.get('security.recoverySignedOut')}</p>
+    <p class="mt-2 text-sm text-slate-400">{t.get('security.recoveryDescription')}</p>
+
+    <div class="warn-box mt-4 flex items-start gap-2.5">
+      <i data-lucide="alert-triangle" class="mt-0.5 shrink-0"></i>
+      <span>{t.get('security.recoveryNote')}</span>
+    </div>
+
+    <div class="mt-5">
+      <p class="label">{t.get('security.recoveryCodes')}</p>
+      <div class="grid gap-2 font-mono text-sm text-emerald-300 sm:grid-cols-2">
+        {#for code in recoveryCodes}
+          <code class="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-center" data-recovery-code>{code}</code>
+        {/for}
+      </div>
+    </div>
+
+    <button type="button" class="btn btn-secondary mt-4 w-full" data-copy="{recoveryCodesText}">
+      <i data-lucide="copy"></i><span>{t.get('security.copyAll')}</span>
+    </button>
+
+    <a href="/login" class="btn btn-primary mt-6 w-full">
+      <i data-lucide="log-in"></i><span>{t.get('security.recoveryContinue')}</span>
+    </a>
+
+    <p class="mt-6 text-center text-[11px] text-slate-600">KeyMaster v{appVersion}</p>
+  </main>
+</body>
+</html>

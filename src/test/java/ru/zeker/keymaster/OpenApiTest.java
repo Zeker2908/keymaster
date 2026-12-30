@@ -19,6 +19,13 @@ class OpenApiTest {
                 .body("info.title", equalTo("Keymaster API"))
                 .body("info.version", equalTo("1.5.0"))
                 .body("paths.'/api/keymaster/v1/auth/web/login'", notNullValue())
+                .body("paths.'/api/keymaster/v1/auth/login/totp'", notNullValue())
+                .body("paths.'/api/keymaster/v1/auth/web/login/totp'", notNullValue())
+                .body("paths.'/api/keymaster/v1/auth/totp/setup'", notNullValue())
+                .body("paths.'/api/keymaster/v1/auth/totp/confirm'", notNullValue())
+                .body("paths.'/api/keymaster/v1/auth/totp/disable'", notNullValue())
+                .body("paths.'/api/keymaster/v1/auth/totp/recovery-codes/regenerate'", notNullValue())
+                .body("paths.'/api/keymaster/v1/admin/users/{id}/totp'.delete.responses.204", notNullValue())
                 .body("components.securitySchemes.bearer.scheme", equalTo("bearer"));
     }
 

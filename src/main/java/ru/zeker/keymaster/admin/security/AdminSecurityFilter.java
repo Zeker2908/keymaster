@@ -105,6 +105,9 @@ public class AdminSecurityFilter implements Handler<RoutingContext> {
     }
 
     private static boolean isPublic(String path) {
-        return "/".equals(path) || "/login".equals(path) || "/language".equals(path);
+        return "/".equals(path)
+                || "/login".equals(path)
+                || "/login/totp".equals(path)
+                || "/language".equals(path);
     }
 }

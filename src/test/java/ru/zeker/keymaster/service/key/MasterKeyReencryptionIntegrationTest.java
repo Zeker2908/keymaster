@@ -4,9 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.mutiny.sqlclient.Tuple;
-import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 import ru.zeker.keymaster.SigningKeyIntegrationTestBase;
@@ -19,17 +20,20 @@ import ru.zeker.keymaster.domain.Algorithm;
 import ru.zeker.keymaster.domain.key.EncryptedKey;
 import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
 import ru.zeker.keymaster.domain.key.SigningKeyMetadata;
-import ru.zeker.keymaster.exception.KeyDecryptionException;
+import ru.zeker.keymaster.service.totp.TotpSecretCipher;
+import ru.zeker.keymaster.service.totp.TotpService;
 import ru.zeker.keymaster.util.Secrets;
 
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -55,6 +59,12 @@ class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase
 
     @Inject
     AdminSessionStore sessions;
+
+    @Inject
+    TotpService totp;
+
+    @Inject
+    TotpSecretCipher totpCipher;
 
     @Test
     void newKeysAreEncryptedWithActiveMasterKeyVersion() throws Throwable {
@@ -200,6 +210,63 @@ class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase
     }
 
     @Test
+    void reencryptsStaleTotpSecretsWithActiveMasterKey() throws Throwable {
+        Response created = postUser(uniqueLogin(), List.of());
+        assertEquals(201, created.statusCode(), created::asString);
+        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
+        String secret = setupTotp(userId);
+
+        TotpSecretCipher oldCipher = new TotpSecretCipher(
+                new KeyCipher(MasterKeyRing.parse(RING_1), RANDOM));
+        TotpSecretCipher.EncryptedSecret oldEncrypted = oldCipher.encrypt(userId, secret);
+        downgradeTotpCredential(userId, oldEncrypted.ciphertext(), oldEncrypted.nonce());
+
+        MasterKeyReencryptionResult result = run(() -> totp.reencryptStaleSecrets());
+
+        assertEquals(1, result.reencrypted());
+        assertEquals(0, result.failed());
+        assertEquals(0L, result.remaining());
+
+        TotpRow row = loadTotpRow(userId);
+        assertEquals(2, row.masterKeyVersion());
+        assertNotEquals(
+                Base64.getEncoder().encodeToString(oldEncrypted.ciphertext()),
+                Base64.getEncoder().encodeToString(row.ciphertext()));
+        assertNotEquals(
+                Base64.getEncoder().encodeToString(oldEncrypted.nonce()),
+                Base64.getEncoder().encodeToString(row.nonce()));
+        assertEquals(secret, totpCipher.decrypt(userId, row.ciphertext(), row.nonce(), 2));
+
+        MasterKeyReencryptionResult second = run(() -> totp.reencryptStaleSecrets());
+        assertEquals(0, second.reencrypted());
+        assertEquals(0, second.failed());
+        assertEquals(0L, second.remaining());
+    }
+
+    @Test
+    void failedTotpSecretDecryptionLeavesRowUntouchedAndCountsFailure() throws Throwable {
+        Response created = postUser(uniqueLogin(), List.of());
+        assertEquals(201, created.statusCode(), created::asString);
+        UUID userId = UUID.fromString(created.jsonPath().getString("id"));
+        setupTotp(userId);
+
+        byte[] garbage = filled((byte) 7);
+        byte[] nonce = new byte[12];
+        downgradeTotpCredential(userId, garbage, nonce);
+
+        MasterKeyReencryptionResult result = run(() -> totp.reencryptStaleSecrets());
+
+        assertEquals(0, result.reencrypted());
+        assertEquals(1, result.failed());
+        assertEquals(1L, result.remaining());
+
+        TotpRow row = loadTotpRow(userId);
+        assertEquals(1, row.masterKeyVersion());
+        assertArrayEquals(garbage, row.ciphertext());
+        assertArrayEquals(nonce, row.nonce());
+    }
+
+    @Test
     void leavesRowsWithUnavailableVersionUntouchedAndReportsRemaining() throws Throwable {
         String kid = createActiveKey(Instant.now().minus(Duration.ofDays(1)));
         updateMasterKeyVersion(kid, 99);
@@ -295,6 +362,46 @@ class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase
                 () -> "unexpected message: " + cause.getMessage());
     }
 
+    private String setupTotp(UUID userId) {
+        Response setup = given()
+                .header(USER_ID_HEADER, userId.toString())
+                .contentType(ContentType.JSON)
+                .body(Map.of("password", VALID_PASSWORD))
+                .when()
+                .post("/v1/auth/totp/setup");
+        assertEquals(200, setup.statusCode(), setup::asString);
+        return setup.jsonPath().getString("secret");
+    }
+
+    private void downgradeTotpCredential(UUID userId, byte[] ciphertext, byte[] nonce) {
+        pool.preparedQuery("""
+                        UPDATE keymaster.totp_credential
+                        SET secret_ciphertext = $2,
+                            secret_nonce = $3,
+                            master_key_version = 1
+                        WHERE principal_id = $1
+                        """)
+                .execute(Tuple.of(userId, Buffer.buffer(ciphertext), Buffer.buffer(nonce)))
+                .await().atMost(TIMEOUT);
+    }
+
+    private TotpRow loadTotpRow(UUID userId) {
+        var row = pool.preparedQuery("""
+                        SELECT master_key_version, secret_ciphertext, secret_nonce
+                        FROM keymaster.totp_credential
+                        WHERE principal_id = $1
+                        """)
+                .execute(Tuple.of(userId))
+                .await().atMost(TIMEOUT)
+                .iterator()
+                .next();
+        return new TotpRow(
+                row.getInteger("master_key_version"),
+                row.getBuffer("secret_ciphertext").getBytes(),
+                row.getBuffer("secret_nonce").getBytes()
+        );
+    }
+
     private byte[] downgradeToVersionOne(String kid) throws Throwable {
         StoredKey stored = loadStoredKey(kid);
         byte[] plaintext = cipher.decrypt(
@@ -332,8 +439,11 @@ class MasterKeyReencryptionIntegrationTest extends SigningKeyIntegrationTestBase
 
     private static byte[] filled(byte value) {
         byte[] bytes = new byte[32];
-        java.util.Arrays.fill(bytes, value);
+        Arrays.fill(bytes, value);
         return bytes;
+    }
+
+    private record TotpRow(int masterKeyVersion, byte[] ciphertext, byte[] nonce) {
     }
 
     public static class Profile implements QuarkusTestProfile {

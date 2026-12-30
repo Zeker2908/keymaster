@@ -13,6 +13,7 @@ import ru.zeker.keymaster.domain.context.RequestContext;
 import ru.zeker.keymaster.domain.jwt.Subject;
 import ru.zeker.keymaster.domain.key.SigningKeyData;
 import ru.zeker.keymaster.dto.request.LoginRequest;
+import ru.zeker.keymaster.dto.request.TotpLoginRequest;
 import ru.zeker.keymaster.dto.response.TokensResponse;
 import ru.zeker.keymaster.exception.ErrorCode;
 import ru.zeker.keymaster.exception.KeyMasterException;
@@ -23,6 +24,7 @@ import ru.zeker.keymaster.service.key.ActiveKeyResolver;
 import ru.zeker.keymaster.service.metrics.LoginMetrics;
 import ru.zeker.keymaster.service.password.PasswordHasher;
 import ru.zeker.keymaster.service.throttle.LoginThrottle;
+import ru.zeker.keymaster.service.totp.TotpService;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -51,6 +53,7 @@ class AuthServiceTest {
     private ActiveKeyResolver resolver;
     private AccessTokenFactory tokenFactory;
     private RefreshTokenService refreshTokens;
+    private TotpService totp;
     private LoginThrottleConfig.LoginLimit loginLimit;
     private SimpleMeterRegistry meterRegistry;
     private AuthService service;
@@ -88,6 +91,8 @@ class AuthServiceTest {
         resolver = mock(ActiveKeyResolver.class);
         tokenFactory = mock(AccessTokenFactory.class);
         refreshTokens = mock(RefreshTokenService.class);
+        totp = mock(TotpService.class);
+        when(totp.isEnabled(any())).thenReturn(Uni.createFrom().item(false));
         meterRegistry = new SimpleMeterRegistry();
 
         service = new AuthService(
@@ -95,6 +100,7 @@ class AuthServiceTest {
                 tokenFactory,
                 refreshTokens,
                 principals,
+                totp,
                 hasher,
                 new LoginMetrics(meterRegistry),
                 new LoginThrottle(config, Clock.systemUTC()),
@@ -154,8 +160,9 @@ class AuthServiceTest {
         when(refreshTokens.issue(any(), any()))
                 .thenReturn(Uni.createFrom().item("refresh-token"));
 
-        TokensResponse response = service.login(TEST_ACTOR, new LoginRequest(LOGIN, password))
+        AuthService.LoginResult result = service.login(TEST_ACTOR, new LoginRequest(LOGIN, password))
                 .await().indefinitely();
+        TokensResponse response = ((AuthService.LoginResult.Tokens) result).tokens();
 
         assertEquals("signed-token", response.accessToken());
         assertEquals(1.0, loginCount("success"));
@@ -178,6 +185,95 @@ class AuthServiceTest {
         assertEquals(ErrorCode.INVALID_CREDENTIALS, exception.getCode());
         assertEquals(1.0, loginCount("failure"));
         assertEquals(0.0, loginCount("success"));
+    }
+
+    @Test
+    void totpEnabledLoginReturnsChallengeWithoutIssuingTokens() {
+        Subject subject = new Subject(UUID.randomUUID(), "$argon2id$hash", List.of("user"));
+        char[] password = "Password123!".toCharArray();
+
+        when(principals.getByLogin(LOGIN)).thenReturn(Uni.createFrom().item(subject));
+        doReturn(Uni.createFrom().item(true)).when(hasher).verify(subject.secretHash(), password);
+        when(totp.isEnabled(subject.userId())).thenReturn(Uni.createFrom().item(true));
+        when(totp.createChallenge(eq(subject.userId()), eq(LOGIN), any()))
+                .thenReturn(Uni.createFrom().item(new TotpService.Challenge("challenge-id", 300)));
+
+        AuthService.LoginResult result = service.login(TEST_ACTOR, new LoginRequest(LOGIN, password))
+                .await().indefinitely();
+
+        AuthService.LoginResult.TotpChallenge challenge = (AuthService.LoginResult.TotpChallenge) result;
+        assertEquals("challenge-id", challenge.challengeId());
+        assertEquals(300, challenge.expiresInSeconds());
+        assertArrayEquals(new char[password.length], password);
+        assertEquals(0.0, loginCount("success"));
+        assertEquals(0.0, loginCount("failure"));
+        verifyNoInteractions(resolver, tokenFactory, refreshTokens);
+    }
+
+    @Test
+    void loginTotpIssuesTokensAfterVerifiedChallenge() {
+        UUID principalId = UUID.randomUUID();
+        Subject subject = new Subject(principalId, "$argon2id$hash", List.of("user"));
+        char[] code = "123456".toCharArray();
+
+        when(totp.verifyChallenge(eq(TEST_ACTOR), eq("challenge-id"), any(), any()))
+                .thenReturn(Uni.createFrom().item(new TotpService.VerifiedChallenge(principalId, LOGIN)));
+        when(principals.getSubjectById(principalId)).thenReturn(Uni.createFrom().item(subject));
+
+        JWT jwt = mock(JWT.class);
+        when(jwt.serialize()).thenReturn("signed-token");
+        when(resolver.activeKey(any())).thenReturn(Uni.createFrom().item(mock(SigningKeyData.class)));
+        when(tokenFactory.issue(any(), eq(subject), any())).thenReturn(jwt);
+        when(tokenFactory.ttl()).thenReturn(Duration.ofMinutes(15));
+        when(refreshTokens.issue(eq(principalId), any()))
+                .thenReturn(Uni.createFrom().item("refresh-token"));
+
+        AuthService.SignedIn signedIn = service.loginTotp(TEST_ACTOR, new TotpLoginRequest("challenge-id", code))
+                .await().indefinitely();
+
+        assertEquals(LOGIN, signedIn.login());
+        assertEquals(subject, signedIn.subject());
+        assertEquals("signed-token", signedIn.tokens().accessToken());
+        assertEquals("refresh-token", signedIn.tokens().refreshToken());
+        assertArrayEquals(new char[code.length], code);
+        assertEquals(1.0, loginCount("success"));
+        assertEquals(0.0, loginCount("failure"));
+    }
+
+    @Test
+    void loginTotpFailureWipesCodeAndCountsFailure() {
+        char[] code = "000000".toCharArray();
+        when(totp.verifyChallenge(eq(TEST_ACTOR), eq("challenge-id"), any(), any()))
+                .thenReturn(Uni.createFrom().failure(new KeyMasterException(ErrorCode.INVALID_TOTP_CODE)));
+
+        KeyMasterException exception = assertThrows(
+                KeyMasterException.class,
+                () -> service.loginTotp(TEST_ACTOR, new TotpLoginRequest("challenge-id", code))
+                        .await().indefinitely()
+        );
+
+        assertEquals(ErrorCode.INVALID_TOTP_CODE, exception.getCode());
+        assertArrayEquals(new char[code.length], code);
+        assertEquals(1.0, loginCount("failure"));
+        assertEquals(0.0, loginCount("success"));
+        verifyNoInteractions(resolver, tokenFactory, refreshTokens);
+    }
+
+    @Test
+    void loginTotpRejectsUnavailablePrincipalWithoutIssuingTokens() {
+        UUID principalId = UUID.randomUUID();
+        when(totp.verifyChallenge(eq(TEST_ACTOR), eq("challenge-id"), any(), any()))
+                .thenReturn(Uni.createFrom().item(new TotpService.VerifiedChallenge(principalId, LOGIN)));
+        when(principals.getSubjectById(principalId)).thenReturn(Uni.createFrom().nullItem());
+
+        KeyMasterException exception = assertThrows(
+                KeyMasterException.class,
+                () -> service.loginTotp(TEST_ACTOR, new TotpLoginRequest("challenge-id", "123456".toCharArray()))
+                        .await().indefinitely()
+        );
+
+        assertEquals(ErrorCode.INVALID_LOGIN_CHALLENGE, exception.getCode());
+        verifyNoInteractions(resolver, tokenFactory, refreshTokens);
     }
 
     @Test

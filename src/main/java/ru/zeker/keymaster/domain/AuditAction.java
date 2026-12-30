@@ -25,7 +25,12 @@ public enum AuditAction {
     KEY_REVOKED("key.revoked"),
     KEY_PROMOTED("key.promoted"),
     KEY_REENCRYPTED("key.reencrypted"),
-    CREDENTIALS_CHANGED_AT("credentials.changed_at");
+    CREDENTIALS_CHANGED_AT("credentials.changed_at"),
+    TOTP_ENABLED("totp.enabled"),
+    TOTP_DISABLED("totp.disabled"),
+    TOTP_RESET("totp.reset"),
+    TOTP_RECOVERY_USED("totp.recovery_used"),
+    TOTP_RECOVERY_REGENERATED("totp.recovery_regenerated");
 
     private final String code;
 

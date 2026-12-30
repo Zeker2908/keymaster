@@ -43,6 +43,11 @@ public enum ErrorCode {
     KEY_ALGORITHM_NOT_ALLOWED(400, "Signing key algorithm is not allowed"),
     KEY_INVALID_SCHEDULE(400, "Invalid signing key schedule"),
     SIGNING_UNAVAILABLE(503, "Signing key unavailable"),
+    INVALID_TOTP_CODE(401, "Invalid verification code"),
+    INVALID_LOGIN_CHALLENGE(401, "Invalid or expired login challenge"),
+    TOTP_ALREADY_ENABLED(409, "TOTP is already enabled"),
+    TOTP_NOT_ENABLED(409, "TOTP is not enabled"),
+    TOTP_NOT_PENDING(409, "TOTP setup has not been started"),
     TOO_MANY_REQUESTS(429, "Too many requests, try later"),
     INTERNAL_SERVER_ERROR(500, "Internal server error");
 

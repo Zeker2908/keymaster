@@ -11,6 +11,7 @@ import ru.zeker.keymaster.admin.session.AdminSessionStore;
 import ru.zeker.keymaster.config.KeysConfig;
 import ru.zeker.keymaster.domain.key.MasterKeyReencryptionResult;
 import ru.zeker.keymaster.service.metrics.SigningKeyMetrics;
+import ru.zeker.keymaster.service.totp.TotpService;
 
 @Slf4j
 @ApplicationScoped
@@ -18,6 +19,7 @@ public class MasterKeyReencryptScheduler {
 
     private final SigningKeyService keys;
     private final AdminSessionStore sessions;
+    private final TotpService totp;
     private final SigningKeyMetrics metrics;
     private final Vertx vertx;
     private final boolean enabled;
@@ -25,12 +27,14 @@ public class MasterKeyReencryptScheduler {
     public MasterKeyReencryptScheduler(
             SigningKeyService keys,
             AdminSessionStore sessions,
+            TotpService totp,
             KeysConfig config,
             SigningKeyMetrics metrics,
             Vertx vertx
     ) {
         this.keys = keys;
         this.sessions = sessions;
+        this.totp = totp;
         this.metrics = metrics;
         this.vertx = vertx;
         this.enabled = config.masterKeyReencryptSchedulerEnabled();
@@ -39,7 +43,8 @@ public class MasterKeyReencryptScheduler {
     public Uni<Void> tick() {
         return keys.reencryptStaleKeys()
                 .chain(keyResult -> sessions.reencryptStaleSessions()
-                        .map(sessionResult -> combine(keyResult, sessionResult)))
+                        .chain(sessionResult -> totp.reencryptStaleSecrets()
+                                .map(totpResult -> combine(keyResult, sessionResult, totpResult))))
                 .invoke(this::report)
                 .replaceWithVoid();
     }
@@ -69,12 +74,13 @@ public class MasterKeyReencryptScheduler {
 
     private static MasterKeyReencryptionResult combine(
             MasterKeyReencryptionResult keys,
-            MasterKeyReencryptionResult sessions
+            MasterKeyReencryptionResult sessions,
+            MasterKeyReencryptionResult totp
     ) {
         return new MasterKeyReencryptionResult(
-                keys.reencrypted() + sessions.reencrypted(),
-                keys.failed() + sessions.failed(),
-                keys.remaining() + sessions.remaining()
+                keys.reencrypted() + sessions.reencrypted() + totp.reencrypted(),
+                keys.failed() + sessions.failed() + totp.failed(),
+                keys.remaining() + sessions.remaining() + totp.remaining()
         );
     }
 
